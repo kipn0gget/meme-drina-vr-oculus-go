@@ -12,6 +12,7 @@ import kotlin.math.tan
  * - Low-persistence strobed backlight with 60 Hz standard & 72 Hz low-flicker modes
  * - Next-Gen Fresnel lenses with 90°–100° diagonal FoV (95° nominal) and god-ray softening
  * - Fixed 63.5 mm Interpupillary Distance (IPD = 0.0635 m, ±0.03175 m per eye)
+ * - Adreno 530 supersampled FBO + subtle Fresnel barrel & chromatic pre-correction
  */
 object OculusGoDisplayProfile {
     const val PANEL_WIDTH_PX = 2560
@@ -28,9 +29,18 @@ object OculusGoDisplayProfile {
     const val DIAGONAL_FOV_DEG = 95f
 
     // Fast-Switch RGB LCD 72 Hz color vibrancy & Fresnel anti-god-ray tone ceiling
-    const val COLOR_VIBRANCY_72HZ = 1.07f
+    const val COLOR_VIBRANCY_72HZ = 1.08f
     const val COLOR_VIBRANCY_60HZ = 1.00f
     const val FRESNEL_PEAK_CLAMP = 0.94f
+
+    // Next-Gen Fresnel lens barrel pre-warp & subtle RGB dispersion coefficients
+    const val FRESNEL_DISTORTION_K1 = 0.13f
+    const val FRESNEL_DISTORTION_K2 = 0.035f
+    const val FRESNEL_CHROMATIC_SHIFT = 0.0045f
+
+    // 14 ms rotational prediction lead for 72 Hz low-persistence LCD
+    const val HEAD_PREDICTION_SEC_72HZ = 0.014f
+    const val HEAD_PREDICTION_SEC_60HZ = 0.017f
 
     /**
      * Derives the vertical perspective FoV for an eye viewport aspect ratio so the
@@ -50,5 +60,10 @@ object OculusGoDisplayProfile {
     fun vibrancyFor(refreshRate: VrRefreshRate): Float = when (refreshRate) {
         VrRefreshRate.HZ_72 -> COLOR_VIBRANCY_72HZ
         VrRefreshRate.HZ_60 -> COLOR_VIBRANCY_60HZ
+    }
+
+    fun predictionSecFor(refreshRate: VrRefreshRate): Float = when (refreshRate) {
+        VrRefreshRate.HZ_72 -> HEAD_PREDICTION_SEC_72HZ
+        VrRefreshRate.HZ_60 -> HEAD_PREDICTION_SEC_60HZ
     }
 }

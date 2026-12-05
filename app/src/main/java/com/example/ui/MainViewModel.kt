@@ -18,6 +18,7 @@ import com.example.data.VrRefreshRate
 import com.example.game.GameEngine
 import com.example.game.GamePhase
 import com.example.game.HudSnapshot
+import com.example.gl.OculusGoDisplayProfile
 import com.example.input.BluetoothGamepadHandler
 import com.example.input.HeadTracker
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +27,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 data class HeadPose(
     val yawRad: Float = 0f,
@@ -71,6 +75,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastHudSyncMs = 0L
     private var recordedVictoryForRun = false
     private var lastPhase = GamePhase.MENU
+    private var lastBooksCollected = 0
 
     init {
         viewModelScope.launch {
@@ -78,6 +83,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 audioEngine.enabled = s.audioEnabled
                 headTracker.enabled = s.headTrackingEnabled
                 headTracker.sensitivity = s.lookSensitivity
+                headTracker.predictionLeadSec = OculusGoDisplayProfile.predictionSecFor(s.refreshRate)
                 if (engine.phase == GamePhase.MENU) {
                     engine.previewMapInMenu(s.selectedMap)
                 }
@@ -126,6 +132,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startSelectedGame() {
         val s = settings.value
         recordedVictoryForRun = false
+        lastBooksCollected = 0
         headTracker.recenter()
         audioEngine.start()
         engine.startNewGame(s.selectedMap, s.selectedDifficulty)
@@ -135,6 +142,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun restartCurrentGame() {
         val snap = engine.snapshot()
         recordedVictoryForRun = false
+        lastBooksCollected = 0
         headTracker.recenter()
         audioEngine.start()
         engine.startNewGame(snap.map, snap.difficulty)
@@ -160,6 +168,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         engine.previewMapInMenu(settings.value.selectedMap)
         audioEngine.tensionLevel = 0f
         audioEngine.stareLevel = 0f
+        audioEngine.slendrinaPan = 0f
         audioEngine.stop()
         _hud.value = engine.snapshot()
     }
@@ -168,6 +177,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         headTracker.recenter()
         _headPose.value = HeadPose()
         pulseVibration(40L)
+        gamepadHandler.rumble(35L)
     }
 
     fun updateDisplayRotation(rotation: Int?) {
@@ -199,16 +209,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (currentPhase == GamePhase.PLAYING) {
             audioEngine.tensionLevel = (engine.booksCollected / 6f).coerceIn(0f, 1f)
             audioEngine.stareLevel = engine.stareIntensity
+
+            // Spatialize Slendrina audio relative to the player's 3DoF head orientation
+            if (engine.slendrinaActive) {
+                val dx = engine.slendrinaX - engine.playerX
+                val dz = engine.slendrinaZ - engine.playerZ
+                val dist = hypot(dx, dz).coerceAtLeast(0.5f)
+                val yaw = engine.totalYawRad
+                val rightX = -sin(yaw)
+                val rightZ = cos(yaw)
+                val pan = ((dx * rightX + dz * rightZ) / dist).coerceIn(-1f, 1f)
+                audioEngine.slendrinaPan = pan
+                audioEngine.slendrinaDistance = dist
+            } else {
+                audioEngine.slendrinaPan = 0f
+                audioEngine.slendrinaDistance = 10f
+            }
+
+            if (engine.booksCollected > lastBooksCollected) {
+                lastBooksCollected = engine.booksCollected
+                gamepadHandler.rumble(65L)
+            }
         } else {
             audioEngine.tensionLevel = 0f
             audioEngine.stareLevel = if (currentPhase == GamePhase.JUMPSCARE) 1f else 0f
+            audioEngine.slendrinaPan = 0f
         }
 
         if (currentPhase == GamePhase.JUMPSCARE && lastPhase != GamePhase.JUMPSCARE) {
             pulseVibration(320L)
+            gamepadHandler.rumble(320L)
         }
         if (currentPhase == GamePhase.VICTORY && !recordedVictoryForRun) {
             recordedVictoryForRun = true
+            gamepadHandler.rumble(140L)
             val clearTime = engine.elapsedTime.toInt().coerceAtLeast(1)
             val map = engine.level.map
             viewModelScope.launch { repository.recordEscape(map, clearTime) }

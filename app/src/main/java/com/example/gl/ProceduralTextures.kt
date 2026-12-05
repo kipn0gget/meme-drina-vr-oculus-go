@@ -16,6 +16,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.opengl.GLES30
 import android.opengl.GLUtils
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.random.Random
 
 data class TextureSet(
@@ -61,25 +63,41 @@ object ProceduralTextures {
 
     fun createAll(context: Context? = null): TextureSet {
         return TextureSet(
-            wallHouse = uploadBitmap(makeWallpaper(base = Color.rgb(68, 56, 48), stripe = Color.rgb(48, 38, 33), wainscot = Color.rgb(34, 22, 16)), repeat = true),
-            wallYard = uploadBitmap(makeStoneWall(), repeat = true),
-            wallHotel = uploadBitmap(makeWallpaper(base = Color.rgb(74, 34, 38), stripe = Color.rgb(52, 22, 26), wainscot = Color.rgb(30, 18, 16)), repeat = true),
-            floorHouse = uploadBitmap(makeWoodPlanks(Color.rgb(58, 38, 25), Color.rgb(34, 20, 13)), repeat = true),
-            floorYard = uploadBitmap(makeGroundYard(), repeat = true),
-            floorHotel = uploadBitmap(makeHotelCarpet(), repeat = true),
-            ceilingIndoors = uploadBitmap(makePlasterCeiling(), repeat = true),
-            ceilingSky = uploadBitmap(makeNightSky(), repeat = true),
-            door = uploadBitmap(makeDoor(locked = false), repeat = false),
-            doorLocked = uploadBitmap(makeDoor(locked = true), repeat = false),
-            prop = uploadBitmap(makePropStone(), repeat = true),
-            book = uploadBitmap(makeOccultBook(), repeat = false),
-            key = uploadBitmap(makeBrassKey(), repeat = false),
-            slendrina = uploadBitmap(makeSlendrinaSprite(context), repeat = false),
-            exitPortal = uploadBitmap(makeExitSeal(), repeat = false)
+            wallHouse = uploadBitmap(
+                makeWallpaper(
+                    base = Color.rgb(72, 58, 49),
+                    stripe = Color.rgb(46, 36, 31),
+                    wainscot = Color.rgb(32, 20, 14)
+                ),
+                repeat = true,
+                useMipmap = true
+            ),
+            wallYard = uploadBitmap(makeStoneWall(), repeat = true, useMipmap = true),
+            wallHotel = uploadBitmap(
+                makeWallpaper(
+                    base = Color.rgb(78, 30, 36),
+                    stripe = Color.rgb(50, 18, 22),
+                    wainscot = Color.rgb(28, 16, 14)
+                ),
+                repeat = true,
+                useMipmap = true
+            ),
+            floorHouse = uploadBitmap(makeWoodPlanks(Color.rgb(62, 41, 27), Color.rgb(28, 17, 11)), repeat = true, useMipmap = true),
+            floorYard = uploadBitmap(makeGroundYard(), repeat = true, useMipmap = true),
+            floorHotel = uploadBitmap(makeHotelCarpet(), repeat = true, useMipmap = true),
+            ceilingIndoors = uploadBitmap(makePlasterCeiling(), repeat = true, useMipmap = true),
+            ceilingSky = uploadBitmap(makeNightSky(), repeat = true, useMipmap = true),
+            door = uploadBitmap(makeDoor(locked = false), repeat = false, useMipmap = true),
+            doorLocked = uploadBitmap(makeDoor(locked = true), repeat = false, useMipmap = true),
+            prop = uploadBitmap(makePropStone(), repeat = true, useMipmap = true),
+            book = uploadBitmap(makeOccultBook(), repeat = false, useMipmap = true),
+            key = uploadBitmap(makeBrassKey(), repeat = false, useMipmap = true),
+            slendrina = uploadBitmap(makeSlendrinaSprite(context), repeat = false, useMipmap = false),
+            exitPortal = uploadBitmap(makeExitSeal(), repeat = false, useMipmap = true)
         )
     }
 
-    private fun uploadBitmap(bmp: Bitmap, repeat: Boolean): Int {
+    private fun uploadBitmap(bmp: Bitmap, repeat: Boolean, useMipmap: Boolean): Int {
         val texIds = IntArray(1)
         GLES30.glGenTextures(1, texIds, 0)
         val id = texIds[0]
@@ -87,272 +105,437 @@ object ProceduralTextures {
         val wrap = if (repeat) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, wrap)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, wrap)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MIN_FILTER,
+            if (useMipmap) GLES30.GL_LINEAR_MIPMAP_LINEAR else GLES30.GL_LINEAR
+        )
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+        if (useMipmap) {
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        }
         bmp.recycle()
         return id
     }
 
     private fun makeWallpaper(base: Int, stripe: Int, wainscot: Int): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(base)
-        val p = Paint()
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.color = stripe
-        for (x in 0 until size step 32) {
-            c.drawRect(x.toFloat(), 0f, (x + 12).toFloat(), size.toFloat(), p)
+        for (x in 0 until size step 48) {
+            c.drawRect(x.toFloat(), 0f, (x + 18).toFloat(), size * 0.68f, p)
         }
-        // Grime & peeling stains
+        // Subtle Victorian damask diamond motifs along stripes
+        val motif = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(46, 210, 185, 145)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+        }
+        for (y in 24 until (size * 0.65f).toInt() step 64) {
+            for (x in 24 until size step 48) {
+                val path = Path().apply {
+                    moveTo(x.toFloat(), (y - 12).toFloat())
+                    lineTo((x + 10).toFloat(), y.toFloat())
+                    lineTo(x.toFloat(), (y + 12).toFloat())
+                    lineTo((x - 10).toFloat(), y.toFloat())
+                    close()
+                }
+                c.drawPath(path, motif)
+            }
+        }
+        // Damp stains, mildew, and peeling cracks
         val rng = Random(base)
-        for (i in 0 until 90) {
-            p.color = Color.argb(rng.nextInt(25, 70), 12, 10, 10)
-            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 18f + 4f, p)
+        for (i in 0 until 140) {
+            p.color = Color.argb(rng.nextInt(18, 62), 10, 8, 8)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 28f + 6f, p)
         }
-        // Wood wainscoting on lower third
+        val crack = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(95, 18, 12, 10)
+            strokeWidth = 2f
+            style = Paint.Style.STROKE
+        }
+        for (i in 0 until 14) {
+            var cx = rng.nextFloat() * size
+            var cy = rng.nextFloat() * size * 0.65f
+            val path = Path().apply { moveTo(cx, cy) }
+            repeat(5) {
+                cx += rng.nextFloat() * 34f - 17f
+                cy += rng.nextFloat() * 36f + 6f
+                path.lineTo(cx, cy)
+            }
+            c.drawPath(path, crack)
+        }
+
+        // Wood wainscoting on lower third with depth shadow & beveled panels
         p.color = wainscot
         c.drawRect(0f, size * 0.68f, size.toFloat(), size.toFloat(), p)
-        p.color = Color.rgb(22, 14, 10)
-        p.strokeWidth = 4f
-        c.drawLine(0f, size * 0.68f, size.toFloat(), size * 0.68f, p)
-        for (x in 0 until size step 64) {
-            c.drawRect(x + 8f, size * 0.73f, x + 56f, size * 0.94f, Paint().apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3f
-                color = Color.rgb(65, 44, 30)
-            })
+        val railHighlight = Paint().apply {
+            color = Color.rgb(92, 64, 42)
+            strokeWidth = 6f
+        }
+        c.drawLine(0f, size * 0.68f, size.toFloat(), size * 0.68f, railHighlight)
+        val railShadow = Paint().apply {
+            color = Color.rgb(16, 10, 8)
+            strokeWidth = 6f
+        }
+        c.drawLine(0f, size * 0.695f, size.toFloat(), size * 0.695f, railShadow)
+
+        val panelTrim = Paint().apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            color = Color.rgb(74, 50, 33)
+        }
+        val panelShadow = Paint().apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            color = Color.rgb(18, 11, 8)
+        }
+        for (x in 0 until size step 128) {
+            c.drawRect(x + 14f, size * 0.74f, x + 114f, size * 0.94f, panelTrim)
+            c.drawRect(x + 18f, size * 0.75f, x + 110f, size * 0.93f, panelShadow)
         }
         return bmp
     }
 
     private fun makeStoneWall(): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(42, 46, 52))
-        val p = Paint()
+        c.drawColor(Color.rgb(22, 25, 29)) // deep mortar
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val rng = Random(99)
         for (row in 0 until 8) {
-            val y = row * 32f
-            val offset = if (row % 2 == 0) 0f else 32f
+            val y = row * 64f
+            val offset = if (row % 2 == 0) 0f else 64f
             for (col in -1 until 5) {
-                val x = col * 64f + offset
-                val shade = rng.nextInt(48, 78)
-                p.color = Color.rgb(shade, shade + 4, shade + 8)
-                c.drawRect(x + 3f, y + 3f, x + 61f, y + 29f, p)
+                val x = col * 128f + offset
+                val shade = rng.nextInt(46, 82)
+                p.shader = LinearGradient(
+                    x, y + 4f, x, y + 60f,
+                    Color.rgb(shade + 12, shade + 16, shade + 20),
+                    Color.rgb(shade - 10, shade - 6, shade - 2),
+                    Shader.TileMode.CLAMP
+                )
+                c.drawRoundRect(x + 4f, y + 4f, x + 124f, y + 60f, 8f, 8f, p)
+                p.shader = null
             }
         }
-        // Moss patches
-        for (i in 0 until 30) {
-            p.color = Color.argb(65, 32, 66, 40)
-            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 14f + 6f, p)
+        // Surface grit & creeping damp moss
+        for (i in 0 until 220) {
+            p.color = Color.argb(rng.nextInt(25, 65), 14, 16, 18)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 7f + 2f, p)
+        }
+        for (i in 0 until 48) {
+            p.color = Color.argb(rng.nextInt(40, 88), 32, 68, 40)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 26f + 8f, p)
         }
         return bmp
     }
 
     private fun makeWoodPlanks(light: Int, dark: Int): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(light)
-        val p = Paint()
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val rng = Random(17)
         for (row in 0 until 8) {
-            val y = row * 32f
-            p.color = Color.argb(rng.nextInt(25, 70), 20, 12, 8)
-            c.drawRect(0f, y, size.toFloat(), y + 32f, p)
+            val y = row * 64f
+            p.color = Color.argb(rng.nextInt(20, 75), 18, 10, 6)
+            c.drawRect(0f, y, size.toFloat(), y + 64f, p)
+
+            // Fine wood grain streaks
+            val grain = Paint().apply {
+                color = Color.argb(36, 22, 12, 8)
+                strokeWidth = 2f
+            }
+            for (g in 0 until 6) {
+                val gy = y + 8f + g * 9f + rng.nextFloat() * 3f
+                c.drawLine(0f, gy, size.toFloat(), gy, grain)
+            }
+
+            // Plank seam + subtle highlight
             p.color = dark
-            p.strokeWidth = 3f
+            p.strokeWidth = 4f
             c.drawLine(0f, y, size.toFloat(), y, p)
-            val jointX = ((row * 97) % 200) + 28f
-            c.drawLine(jointX, y, jointX, y + 32f, p)
+            val jointX = ((row * 193) % 400) + 56f
+            c.drawLine(jointX, y, jointX, y + 64f, p)
+
+            // Nail heads near plank joint
+            p.color = Color.rgb(20, 18, 18)
+            c.drawCircle(jointX - 10f, y + 14f, 3.5f, p)
+            c.drawCircle(jointX - 10f, y + 50f, 3.5f, p)
+            c.drawCircle(jointX + 10f, y + 14f, 3.5f, p)
+            c.drawCircle(jointX + 10f, y + 50f, 3.5f, p)
         }
         return bmp
     }
 
     private fun makeGroundYard(): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(26, 33, 28))
-        val p = Paint()
+        c.drawColor(Color.rgb(24, 30, 26))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val rng = Random(303)
-        for (i in 0 until 320) {
-            val g = rng.nextInt(25, 58)
-            p.color = Color.argb(140, g - 8, g + 4, g - 10)
-            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 8f + 2f, p)
+        for (i in 0 until 520) {
+            val g = rng.nextInt(22, 58)
+            p.color = Color.argb(135, g - 8, g + 4, g - 10)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 14f + 3f, p)
+        }
+        // Scattered dark stones & wet mud patches
+        for (i in 0 until 75) {
+            val s = rng.nextInt(38, 66)
+            p.color = Color.argb(115, s, s + 2, s + 6)
+            c.drawOval(
+                RectF(
+                    rng.nextFloat() * size,
+                    rng.nextFloat() * size,
+                    0f, 0f
+                ).apply {
+                    right = left + rng.nextFloat() * 18f + 6f
+                    bottom = top + rng.nextFloat() * 12f + 4f
+                },
+                p
+            )
         }
         return bmp
     }
 
     private fun makeHotelCarpet(): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(66, 18, 22))
-        val p = Paint().apply {
-            color = Color.rgb(96, 68, 34)
+        c.drawColor(Color.rgb(66, 16, 22))
+        val gold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(112, 80, 38)
             style = Paint.Style.STROKE
-            strokeWidth = 3f
+            strokeWidth = 4f
         }
-        for (y in 0 until size step 64) {
-            for (x in 0 until size step 64) {
+        val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(120, 152, 114, 54)
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        for (y in 0 until size step 128) {
+            for (x in 0 until size step 128) {
                 val path = Path().apply {
-                    moveTo(x + 32f, y + 8f)
-                    lineTo(x + 56f, y + 32f)
-                    lineTo(x + 32f, y + 56f)
-                    lineTo(x + 8f, y + 32f)
+                    moveTo(x + 64f, y + 12f)
+                    lineTo(x + 116f, y + 64f)
+                    lineTo(x + 64f, y + 116f)
+                    lineTo(x + 12f, y + 64f)
                     close()
                 }
-                c.drawPath(path, p)
+                c.drawPath(path, gold)
+                c.drawCircle(x + 64f, y + 64f, 18f, inner)
             }
         }
         val rng = Random(515)
         val stain = Paint()
-        for (i in 0 until 45) {
-            stain.color = Color.argb(55, 16, 8, 8)
-            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 20f + 5f, stain)
+        for (i in 0 until 75) {
+            stain.color = Color.argb(52, 14, 6, 8)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 34f + 8f, stain)
         }
         return bmp
     }
 
     private fun makePlasterCeiling(): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(34, 30, 32))
+        c.drawColor(Color.rgb(34, 30, 33))
         val rng = Random(77)
-        val p = Paint()
-        for (i in 0 until 60) {
-            p.color = Color.argb(50, 15, 13, 15)
-            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 24f + 6f, p)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0 until 95) {
+            p.color = Color.argb(48, 14, 11, 14)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 38f + 10f, p)
+        }
+        val seam = Paint().apply {
+            color = Color.argb(70, 16, 13, 15)
+            strokeWidth = 3f
+        }
+        for (k in 128 until size step 128) {
+            c.drawLine(k.toFloat(), 0f, k.toFloat(), size.toFloat(), seam)
+            c.drawLine(0f, k.toFloat(), size.toFloat(), k.toFloat(), seam)
         }
         return bmp
     }
 
     private fun makeNightSky(): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(10, 15, 28))
+        c.drawColor(Color.rgb(8, 13, 25))
         val rng = Random(888)
-        val p = Paint()
-        for (i in 0 until 65) {
-            val b = rng.nextInt(140, 240)
-            p.color = Color.rgb(b, b, 255)
-            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 1.8f + 0.6f, p)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Eerie moonlit cloud wisps
+        for (i in 0 until 26) {
+            p.color = Color.argb(rng.nextInt(14, 36), 38, 52, 78)
+            c.drawOval(
+                RectF(
+                    rng.nextFloat() * size,
+                    rng.nextFloat() * size,
+                    0f, 0f
+                ).apply {
+                    right = left + rng.nextFloat() * 140f + 50f
+                    bottom = top + rng.nextFloat() * 44f + 16f
+                },
+                p
+            )
         }
+        for (i in 0 until 130) {
+            val b = rng.nextInt(140, 245)
+            p.color = Color.rgb(b, b, 255)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 2.2f + 0.6f, p)
+        }
+        // Pale crescent moon
+        p.color = Color.argb(215, 224, 234, 255)
+        c.drawCircle(372f, 128f, 26f, p)
+        p.color = Color.rgb(10, 16, 30)
+        c.drawCircle(382f, 122f, 22f, p)
         return bmp
     }
 
     private fun makeDoor(locked: Boolean): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(if (locked) Color.rgb(66, 22, 22) else Color.rgb(74, 46, 28))
-        val frame = Paint().apply {
-            color = Color.rgb(36, 20, 12)
-            style = Paint.Style.STROKE
-            strokeWidth = 10f
-        }
-        c.drawRect(10f, 10f, 246f, 246f, frame)
-        frame.strokeWidth = 5f
-        c.drawRect(34f, 28f, 114f, 118f, frame)
-        c.drawRect(142f, 28f, 222f, 118f, frame)
-        c.drawRect(34f, 140f, 114f, 226f, frame)
-        c.drawRect(142f, 140f, 222f, 226f, frame)
+        c.drawColor(if (locked) Color.rgb(68, 22, 22) else Color.rgb(78, 48, 30))
 
-        // Brass doorknob
-        val brass = Paint().apply { color = Color.rgb(214, 172, 82) }
-        c.drawCircle(216f, 134f, 11f, brass)
+        // Vertical wood grain streaks
+        val grain = Paint().apply {
+            color = Color.argb(38, 20, 10, 6)
+            strokeWidth = 3f
+        }
+        for (x in 16 until size step 18) {
+            c.drawLine(x.toFloat(), 0f, x.toFloat(), size.toFloat(), grain)
+        }
+
+        val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(34, 18, 10)
+            style = Paint.Style.STROKE
+            strokeWidth = 18f
+        }
+        c.drawRect(14f, 14f, 498f, 498f, frame)
+        frame.strokeWidth = 9f
+        val bevel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(95, 130, 88, 58)
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+        val panels = listOf(
+            RectF(64f, 52f, 226f, 232f),
+            RectF(286f, 52f, 448f, 232f),
+            RectF(64f, 276f, 226f, 456f),
+            RectF(286f, 276f, 448f, 456f)
+        )
+        for (r in panels) {
+            c.drawRect(r, frame)
+            c.drawRect(r.left + 8f, r.top + 8f, r.right - 8f, r.bottom - 8f, bevel)
+        }
+
+        // Iron strap hinges
+        val iron = Paint().apply { color = Color.rgb(28, 30, 34) }
+        c.drawRect(18f, 102f, 108f, 124f, iron)
+        c.drawRect(18f, 388f, 108f, 410f, iron)
+
+        // Brass doorknob & keyhole escutcheon
+        c.drawRoundRect(410f, 238f, 454f, 306f, 8f, 8f, iron)
+        val brass = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(224, 180, 86) }
+        c.drawCircle(432f, 260f, 18f, brass)
 
         if (locked) {
-            val lockPaint = Paint().apply {
-                color = Color.rgb(228, 54, 66)
+            val lockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(220, 48, 60)
                 style = Paint.Style.FILL
             }
-            c.drawRect(104f, 112f, 152f, 156f, lockPaint)
-            val shackle = Paint().apply {
-                color = Color.rgb(235, 190, 95)
+            c.drawRoundRect(208f, 222f, 304f, 314f, 12f, 12f, lockPaint)
+            val shackle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(240, 196, 98)
                 style = Paint.Style.STROKE
-                strokeWidth = 8f
+                strokeWidth = 14f
             }
-            c.drawCircle(128f, 108f, 16f, shackle)
+            c.drawCircle(256f, 212f, 32f, shackle)
         }
         return bmp
     }
 
     private fun makePropStone(): Bitmap {
-        val size = 128
+        val size = 256
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(52, 48, 46))
-        val p = Paint().apply {
-            color = Color.rgb(36, 32, 30)
+        c.drawColor(Color.rgb(54, 48, 46))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(32, 28, 26)
             style = Paint.Style.STROKE
-            strokeWidth = 4f
+            strokeWidth = 7f
         }
-        c.drawRect(4f, 4f, 124f, 124f, p)
-        c.drawLine(4f, 42f, 124f, 42f, p)
-        c.drawLine(4f, 84f, 124f, 84f, p)
+        c.drawRect(6f, 6f, 250f, 250f, p)
+        c.drawLine(6f, 84f, 250f, 84f, p)
+        c.drawLine(6f, 170f, 250f, 170f, p)
+        val highlight = Paint().apply {
+            color = Color.argb(65, 118, 106, 96)
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        c.drawRect(14f, 14f, 242f, 242f, highlight)
         return bmp
     }
 
     private fun makeOccultBook(): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.TRANSPARENT)
 
-        // Soft crimson aura
-        val aura = Paint().apply {
-            shader = RadialGradient(128f, 128f, 118f, Color.argb(170, 220, 38, 56), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        val aura = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(256f, 256f, 236f, Color.argb(185, 228, 42, 62), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         }
-        c.drawCircle(128f, 128f, 118f, aura)
+        c.drawCircle(256f, 256f, 236f, aura)
 
-        // Book cover
-        val cover = Paint().apply { color = Color.rgb(142, 20, 32) }
-        c.drawRoundRect(56f, 42f, 200f, 214f, 14f, 14f, cover)
+        val cover = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(142, 20, 32) }
+        c.drawRoundRect(112f, 84f, 400f, 428f, 26f, 26f, cover)
 
-        // Spine & pages edge
-        val pages = Paint().apply { color = Color.rgb(226, 210, 180) }
-        c.drawRect(184f, 52f, 200f, 204f, pages)
+        val pages = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(230, 214, 182) }
+        c.drawRect(368f, 104f, 400f, 408f, pages)
 
-        val trim = Paint().apply {
-            color = Color.rgb(224, 178, 86)
+        val trim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(232, 186, 90)
             style = Paint.Style.STROKE
-            strokeWidth = 6f
+            strokeWidth = 10f
         }
-        c.drawRoundRect(68f, 54f, 182f, 202f, 8f, 8f, trim)
-        // Occult diamond emblem
-        c.drawCircle(125f, 128f, 26f, trim)
-        c.drawLine(125f, 92f, 125f, 164f, trim)
-        c.drawLine(92f, 128f, 158f, 128f, trim)
+        c.drawRoundRect(136f, 108f, 364f, 404f, 16f, 16f, trim)
+        c.drawCircle(250f, 256f, 54f, trim)
+        c.drawLine(250f, 184f, 250f, 328f, trim)
+        c.drawLine(182f, 256f, 318f, 256f, trim)
         return bmp
     }
 
     private fun makeBrassKey(): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.TRANSPARENT)
 
-        val aura = Paint().apply {
-            shader = RadialGradient(128f, 128f, 112f, Color.argb(150, 232, 185, 78), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        val aura = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(256f, 256f, 224f, Color.argb(165, 240, 192, 82), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         }
-        c.drawCircle(128f, 128f, 112f, aura)
+        c.drawCircle(256f, 256f, 224f, aura)
 
-        val brass = Paint().apply {
-            color = Color.rgb(235, 188, 82)
+        val brass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(238, 192, 86)
             style = Paint.Style.STROKE
-            strokeWidth = 14f
+            strokeWidth = 26f
             strokeCap = Paint.Cap.ROUND
         }
-        c.drawCircle(128f, 74f, 30f, brass)
-        c.drawLine(128f, 104f, 128f, 206f, brass)
-        c.drawLine(128f, 168f, 162f, 168f, brass)
-        c.drawLine(128f, 194f, 156f, 194f, brass)
+        c.drawCircle(256f, 148f, 60f, brass)
+        c.drawLine(256f, 208f, 256f, 412f, brass)
+        c.drawLine(256f, 336f, 324f, 336f, brass)
+        c.drawLine(256f, 388f, 312f, 388f, brass)
         return bmp
     }
 
@@ -368,8 +551,8 @@ object ProceduralTextures {
             shader = RadialGradient(
                 w * 0.5f, h * 0.34f, w * 0.65f,
                 intArrayOf(
-                    Color.argb(175, 195, 32, 28),
-                    Color.argb(95, 110, 22, 18),
+                    Color.argb(185, 205, 32, 28),
+                    Color.argb(100, 118, 22, 18),
                     Color.TRANSPARENT
                 ),
                 floatArrayOf(0f, 0.55f, 1f),
@@ -406,16 +589,14 @@ object ProceduralTextures {
         }
         c.drawPath(habitPath, habitPaint)
 
-        // Subtle tattered habit folds
         val foldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(85, 42, 36, 40)
+            color = Color.argb(95, 48, 40, 44)
             strokeWidth = 4f
             style = Paint.Style.STROKE
         }
         c.drawLine(w * 0.34f, h * 0.44f, w * 0.26f, h * 0.88f, foldPaint)
         c.drawLine(w * 0.66f, h * 0.44f, w * 0.74f, h * 0.88f, foldPaint)
 
-        // Attempt to composite the uploaded Chihuahua-nun artwork cleanly onto the upper torso & head
         val sourcePortrait = loadSlendrinaPortraitBitmap(context)
         if (sourcePortrait != null) {
             val layerBounds = RectF(0f, 0f, w.toFloat(), h * 0.68f)
@@ -429,7 +610,6 @@ object ProceduralTextures {
             val dstRect = RectF(w * 0.08f, h * 0.02f, w * 0.92f, h * 0.60f)
             c.drawBitmap(sourcePortrait, srcRect, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
 
-            // Feathered elliptical alpha mask so the crypt corners blend seamlessly into the black habit
             val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
                 shader = RadialGradient(
@@ -455,7 +635,7 @@ object ProceduralTextures {
         c.drawLine(w * 0.62f, h * 0.45f, w * 0.50f, h * 0.55f, cordPaint)
 
         val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(112, 86, 56)
+            color = Color.rgb(122, 92, 60)
             strokeWidth = 10f
             strokeCap = Paint.Cap.SQUARE
         }
@@ -471,7 +651,6 @@ object ProceduralTextures {
         val wimple = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(214, 206, 194) }
         val veil = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(16, 14, 18) }
 
-        // Large pointed Chihuahua ears protruding out of the nun hood
         val leftEar = Path().apply {
             moveTo(w * 0.32f, h * 0.14f)
             lineTo(w * 0.12f, h * 0.03f)
@@ -487,12 +666,10 @@ object ProceduralTextures {
         c.drawPath(leftEar, furDark)
         c.drawPath(rightEar, furDark)
 
-        // Black nun veil & white wimple collar
         c.drawOval(w * 0.20f, h * 0.09f, w * 0.80f, h * 0.45f, veil)
         c.drawOval(w * 0.27f, h * 0.12f, w * 0.73f, h * 0.46f, wimple)
         c.drawOval(w * 0.31f, h * 0.16f, w * 0.69f, h * 0.40f, furTan)
 
-        // Glowing demonic red eyes
         val redEye = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(232, 18, 28) }
         val pupil = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(18, 4, 6) }
         c.drawCircle(w * 0.41f, h * 0.25f, 16f, redEye)
@@ -500,32 +677,49 @@ object ProceduralTextures {
         c.drawCircle(w * 0.41f, h * 0.25f, 6f, pupil)
         c.drawCircle(w * 0.59f, h * 0.25f, 6f, pupil)
 
-        // Dark nose + snarling mouth with fangs
         c.drawOval(w * 0.45f, h * 0.28f, w * 0.55f, h * 0.315f, pupil)
         c.drawOval(w * 0.38f, h * 0.32f, w * 0.62f, h * 0.39f, pupil)
-        val fang = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(235, 224, 198) }
-        c.drawLine(w * 0.42f, h * 0.33f, w * 0.43f, h * 0.365f, fang.apply { strokeWidth = 5f })
+        val fang = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(235, 224, 198)
+            strokeWidth = 5f
+        }
+        c.drawLine(w * 0.42f, h * 0.33f, w * 0.43f, h * 0.365f, fang)
         c.drawLine(w * 0.58f, h * 0.33f, w * 0.57f, h * 0.365f, fang)
     }
 
     private fun makeExitSeal(): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.TRANSPARENT)
 
-        val aura = Paint().apply {
-            shader = RadialGradient(128f, 128f, 120f, Color.argb(210, 86, 215, 190), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        val aura = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(256f, 256f, 240f, Color.argb(220, 86, 224, 198), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         }
-        c.drawCircle(128f, 128f, 120f, aura)
+        c.drawCircle(256f, 256f, 240f, aura)
 
-        val ring = Paint().apply {
-            color = Color.rgb(220, 255, 240)
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(225, 255, 244)
             style = Paint.Style.STROKE
-            strokeWidth = 8f
+            strokeWidth = 12f
         }
-        c.drawCircle(128f, 128f, 86f, ring)
-        c.drawCircle(128f, 128f, 54f, ring)
+        c.drawCircle(256f, 256f, 174f, ring)
+        c.drawCircle(256f, 256f, 112f, ring)
+
+        // Arcane star rays inside seal
+        val rune = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(190, 180, 255, 232)
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+        }
+        for (i in 0 until 8) {
+            val a = i * (Math.PI / 4.0)
+            val x1 = (256.0 + cos(a) * 112.0).toFloat()
+            val y1 = (256.0 + sin(a) * 112.0).toFloat()
+            val x2 = (256.0 + cos(a) * 174.0).toFloat()
+            val y2 = (256.0 + sin(a) * 174.0).toFloat()
+            c.drawLine(x1, y1, x2, y2, rune)
+        }
         return bmp
     }
 }

@@ -29,10 +29,10 @@ data class ImuStatus(
 }
 
 /**
- * 3DoF VR Head Tracker supporting the Oculus Go 9-axis IMU:
- * - Gyroscope: high-rate 3-axis angular velocity (yaw, pitch, roll)
- * - Accelerometer: gravity reference for true "up" and "down" horizon alignment
- * - Magnetometer: magnetic compass reference to eliminate gyroscope yaw drift
+ * 3DoF VR Head Tracker tuned for the Oculus Go 9-axis IMU:
+ * - Gyroscope: high-rate 3-axis angular velocity with online stationary bias estimation & 14ms LCD lookahead
+ * - Accelerometer: gravity reference for horizon leveling
+ * - Magnetometer: Earth magnetic field yaw drift correction with magnetic spike rejection (20..70 uT)
  */
 class HeadTracker(private val context: Context) : SensorEventListener {
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
@@ -61,6 +61,7 @@ class HeadTracker(private val context: Context) : SensorEventListener {
 
     @Volatile var enabled: Boolean = true
     @Volatile var sensitivity: Float = 1.0f
+    @Volatile var predictionLeadSec: Float = 0.014f
     @Volatile var displayRotation: Int = Surface.ROTATION_90
 
     @Volatile var yawOffsetRad: Float = 0f
@@ -81,10 +82,19 @@ class HeadTracker(private val context: Context) : SensorEventListener {
     private val accelMagMatrix = FloatArray(9)
     private val accelSample = FloatArray(3)
     private val magSample = FloatArray(3)
+    private val gyroBias = FloatArray(3)
+    private var stationarySeconds = 0f
     private var hasAccelSample = false
     private var hasMagSample = false
     private var hasFusedInit = false
     private var lastGyroTimestampNs = 0L
+
+    // Rotational velocity for low-latency Oculus Go LCD prediction
+    private var lastRawYaw = 0f
+    private var lastRawPitch = 0f
+    private var lastPoseTimestampNs = 0L
+    private var yawVelocity = 0f
+    private var pitchVelocity = 0f
 
     private var referenceYawRad = 0f
     private var hasReferenceYaw = false
@@ -116,17 +126,19 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         updateDisplayRotation()
         recenterRequested = true
         lastGyroTimestampNs = 0L
+        lastPoseTimestampNs = 0L
+        stationarySeconds = 0f
         hasFusedInit = false
 
         val sm = sensorManager ?: return
-        // Prefer 9-DoF TYPE_ROTATION_VECTOR (Gyroscope + Accelerometer + Magnetometer) for drift-free yaw.
         val rv = rotationVectorSensor
         if (rv != null) {
             sm.registerListener(this, rv, SensorManager.SENSOR_DELAY_FASTEST)
+            // Also subscribe to gyro if present for zero-lag angular velocity prediction
+            gyroSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
             return
         }
 
-        // Fallback to raw 3-sensor complementary fusion if all three hardware sensors exist, or 6-DoF Game Rotation Vector.
         if (gyroSensor != null && accelSensor != null && magSensor != null) {
             sm.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_FASTEST)
             sm.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_GAME)
@@ -137,10 +149,10 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         val grv = gameRotationVectorSensor
         if (grv != null) {
             sm.registerListener(this, grv, SensorManager.SENSOR_DELAY_FASTEST)
+            gyroSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
             return
         }
 
-        // Last-resort raw sensor registration (e.g., Accelerometer + Magnetometer or Gyro-only)
         gyroSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
         accelSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         magSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
@@ -149,11 +161,14 @@ class HeadTracker(private val context: Context) : SensorEventListener {
     fun stop() {
         sensorManager?.unregisterListener(this)
         lastGyroTimestampNs = 0L
+        lastPoseTimestampNs = 0L
     }
 
     fun recenter() {
         recenterRequested = true
         yawOffsetRad = 0f
+        yawVelocity = 0f
+        pitchVelocity = 0f
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -168,19 +183,18 @@ class HeadTracker(private val context: Context) : SensorEventListener {
             Sensor.TYPE_ROTATION_VECTOR,
             Sensor.TYPE_GAME_ROTATION_VECTOR -> {
                 SensorManager.getRotationMatrixFromVector(rawMatrix, event.values)
-                updateOrientationFromDeviceWorldMatrix(rawMatrix)
+                updateOrientationFromDeviceWorldMatrix(rawMatrix, event.timestamp)
             }
             Sensor.TYPE_ACCELEROMETER -> {
-                // Low-pass filter accelerometer for smooth gravity estimation
                 val alpha = if (hasAccelSample) 0.25f else 1.0f
                 accelSample[0] = accelSample[0] + alpha * (event.values[0] - accelSample[0])
                 accelSample[1] = accelSample[1] + alpha * (event.values[1] - accelSample[1])
                 accelSample[2] = accelSample[2] + alpha * (event.values[2] - accelSample[2])
                 hasAccelSample = true
 
-                if (gyroSensor == null && hasMagSample) {
+                if (gyroSensor == null && rotationVectorSensor == null && gameRotationVectorSensor == null && hasMagSample) {
                     if (SensorManager.getRotationMatrix(accelMagMatrix, null, accelSample, magSample)) {
-                        updateOrientationFromDeviceWorldMatrix(accelMagMatrix)
+                        updateOrientationFromDeviceWorldMatrix(accelMagMatrix, event.timestamp)
                     }
                 }
             }
@@ -192,6 +206,10 @@ class HeadTracker(private val context: Context) : SensorEventListener {
                 hasMagSample = true
             }
             Sensor.TYPE_GYROSCOPE -> {
+                // If hardware rotation vector is driving orientation, gyro only refines angular prediction
+                if (rotationVectorSensor != null || gameRotationVectorSensor != null) {
+                    return
+                }
                 if (lastGyroTimestampNs == 0L) {
                     lastGyroTimestampNs = event.timestamp
                     if (!hasFusedInit && hasAccelSample && hasMagSample &&
@@ -210,15 +228,16 @@ class HeadTracker(private val context: Context) : SensorEventListener {
                     gz = event.values[2],
                     dt = dt
                 )
-                updateOrientationFromDeviceWorldMatrix(fusedMatrix)
+                updateOrientationFromDeviceWorldMatrix(fusedMatrix, event.timestamp)
             }
         }
     }
 
     /**
      * Advances the raw 9-axis IMU fusion filter using:
-     * 1) Gyroscope integration for high-rate 3-axis rotational tracking
-     * 2) Accelerometer + Magnetometer gravity & compass drift correction when linear acceleration is low
+     * 1) Online stationary gyroscope bias calibration
+     * 2) Gyroscope integration for high-rate 3-axis rotational tracking
+     * 3) Accelerometer + Magnetometer gravity & compass drift correction with disturbance rejection
      */
     internal fun stepComplementaryFusion(gx: Float, gy: Float, gz: Float, dt: Float) {
         if (!hasFusedInit && hasAccelSample && hasMagSample &&
@@ -228,8 +247,27 @@ class HeadTracker(private val context: Context) : SensorEventListener {
             hasFusedInit = true
         }
 
+        val rawMag = sqrt(gx * gx + gy * gy + gz * gz)
+        if (rawMag < 0.025f && dt > 0f) {
+            stationarySeconds += dt
+            if (stationarySeconds > 0.35f) {
+                val bAlpha = (dt * 0.8f).coerceIn(0f, 0.05f)
+                gyroBias[0] += (gx - gyroBias[0]) * bAlpha
+                gyroBias[1] += (gy - gyroBias[1]) * bAlpha
+                gyroBias[2] += (gz - gyroBias[2]) * bAlpha
+            }
+        } else {
+            stationarySeconds = 0f
+        }
+
         if (dt > 0f) {
-            integrateGyroIntoMatrix(fusedMatrix, gx, gy, gz, dt)
+            integrateGyroIntoMatrix(
+                fusedMatrix,
+                gx - gyroBias[0],
+                gy - gyroBias[1],
+                gz - gyroBias[2],
+                dt
+            )
         }
 
         if (hasAccelSample) {
@@ -238,9 +276,18 @@ class HeadTracker(private val context: Context) : SensorEventListener {
                     accelSample[1] * accelSample[1] +
                     accelSample[2] * accelSample[2]
             )
-            // Only apply gravity/compass drift correction when not undergoing strong linear acceleration
             if (accelNorm in 7.8f..11.8f) {
-                if (hasMagSample && SensorManager.getRotationMatrix(accelMagMatrix, null, accelSample, magSample)) {
+                val magNorm = if (hasMagSample) {
+                    sqrt(
+                        magSample[0] * magSample[0] +
+                            magSample[1] * magSample[1] +
+                            magSample[2] * magSample[2]
+                    )
+                } else 0f
+
+                // Reject anomalous magnetic spikes (> 75 uT or < 18 uT) near speakers/magnets
+                val validEarthMag = hasMagSample && magNorm in 18f..75f
+                if (validEarthMag && SensorManager.getRotationMatrix(accelMagMatrix, null, accelSample, magSample)) {
                     val gain = if (hasFusedInit) 0.025f else 1.0f
                     for (i in 0..8) {
                         fusedMatrix[i] = fusedMatrix[i] * (1f - gain) + accelMagMatrix[i] * gain
@@ -248,7 +295,6 @@ class HeadTracker(private val context: Context) : SensorEventListener {
                     orthonormalizeMatrix(fusedMatrix)
                     hasFusedInit = true
                 } else {
-                    // Gravity-only (Accelerometer) correction keeps "up" and "down" level without magnetometer
                     val ux = accelSample[0] / accelNorm
                     val uy = accelSample[1] / accelNorm
                     val uz = accelSample[2] / accelNorm
@@ -273,8 +319,10 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         hasMagSample = true
     }
 
-    internal fun updateOrientationFromDeviceWorldMatrix(deviceToWorld: FloatArray) {
-        // Remap into VR Horizon frame (X=Right, Y=Forward into scene, Z=Up) for active display rotation
+    internal fun updateOrientationFromDeviceWorldMatrix(
+        deviceToWorld: FloatArray,
+        timestampNs: Long = 0L
+    ) {
         val (axisX, axisY) = when (displayRotation) {
             Surface.ROTATION_0 -> SensorManager.AXIS_X to SensorManager.AXIS_MINUS_Z
             Surface.ROTATION_90 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_MINUS_Z
@@ -289,15 +337,36 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         val worldPitch = orientation[1]
         val worldRoll = orientation[2]
 
-        // Recenter resets ONLY world yaw; pitch & roll remain anchored to real-world gravity (Accelerometer)
         if (recenterRequested || !hasReferenceYaw) {
             referenceYawRad = worldYaw
             hasReferenceYaw = true
             recenterRequested = false
+            lastRawYaw = worldYaw
+            lastRawPitch = worldPitch
+            lastPoseTimestampNs = timestampNs
+            yawVelocity = 0f
+            pitchVelocity = 0f
+        } else if (timestampNs > lastPoseTimestampNs && lastPoseTimestampNs != 0L) {
+            val dt = ((timestampNs - lastPoseTimestampNs) * 1e-9f).coerceIn(0.001f, 0.08f)
+            val instYawVel = wrapAngleRad(worldYaw - lastRawYaw) / dt
+            val instPitchVel = (worldPitch - lastRawPitch) / dt
+            yawVelocity = yawVelocity * 0.55f + instYawVel.coerceIn(-6f, 6f) * 0.45f
+            pitchVelocity = pitchVelocity * 0.55f + instPitchVel.coerceIn(-6f, 6f) * 0.45f
+            lastRawYaw = worldYaw
+            lastRawPitch = worldPitch
+            lastPoseTimestampNs = timestampNs
+        } else {
+            lastRawYaw = worldYaw
+            lastRawPitch = worldPitch
+            if (timestampNs > 0L) lastPoseTimestampNs = timestampNs
         }
 
-        yawOffsetRad = wrapAngleRad(worldYaw - referenceYawRad) * sensitivity
-        pitchOffsetRad = (-worldPitch * sensitivity).coerceIn(-1.25f, 1.25f)
+        val lead = predictionLeadSec.coerceIn(0f, 0.025f)
+        val predictedYaw = wrapAngleRad(worldYaw - referenceYawRad + yawVelocity * lead)
+        val predictedPitch = -(worldPitch + pitchVelocity * lead)
+
+        yawOffsetRad = predictedYaw * sensitivity
+        pitchOffsetRad = (predictedPitch * sensitivity).coerceIn(-1.25f, 1.25f)
         rollRad = (-worldRoll * 0.65f).coerceIn(-0.45f, 0.45f)
     }
 
@@ -355,7 +424,6 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         }
 
         internal fun orthonormalizeMatrix(m: FloatArray) {
-            // Orthonormalize column vectors (col0, col1, col2 = col0 x col1)
             var x0 = m[0]; var x1 = m[3]; var x2 = m[6]
             val xLen = sqrt(x0 * x0 + x1 * x1 + x2 * x2).coerceAtLeast(1e-6f)
             x0 /= xLen; x1 /= xLen; x2 /= xLen
@@ -376,12 +444,10 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         }
 
         internal fun orthonormalizeRowsFromUp(m: FloatArray) {
-            // Row 2 is World Up in device coordinates
             var u0 = m[6]; var u1 = m[7]; var u2 = m[8]
             val uLen = sqrt(u0 * u0 + u1 * u1 + u2 * u2).coerceAtLeast(1e-6f)
             u0 /= uLen; u1 /= uLen; u2 /= uLen
 
-            // Row 1 (North) = normalize(Up x East)
             val e0 = m[0]; val e1 = m[1]; val e2 = m[2]
             var n0 = u1 * e2 - u2 * e1
             var n1 = u2 * e0 - u0 * e2
@@ -389,7 +455,6 @@ class HeadTracker(private val context: Context) : SensorEventListener {
             val nLen = sqrt(n0 * n0 + n1 * n1 + n2 * n2).coerceAtLeast(1e-6f)
             n0 /= nLen; n1 /= nLen; n2 /= nLen
 
-            // Row 0 (East) = North x Up
             val r0 = n1 * u2 - n2 * u1
             val r1 = n2 * u0 - n0 * u2
             val r2 = n0 * u1 - n1 * u0

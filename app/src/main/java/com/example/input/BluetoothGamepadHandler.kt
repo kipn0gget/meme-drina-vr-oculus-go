@@ -4,6 +4,9 @@ import android.content.Context
 import android.hardware.input.InputManager
 import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -37,8 +40,8 @@ enum class MenuNavAction {
 }
 
 /**
- * Input handler focused on Bluetooth & HID Gamepads (Xbox, DualSense/DualShock, 8BitDo,
- * MOGA, SteelSeries, generic Android Bluetooth controllers) across both VR Menu and Gameplay.
+ * Input handler tuned for Oculus Go & Bluetooth HID Gamepads (Xbox, DualSense/DualShock, 8BitDo,
+ * MOGA, SteelSeries, Oculus Go system D-Pad/Trackball/Select events) across VR Menu and Gameplay.
  */
 class BluetoothGamepadHandler(
     private val context: Context,
@@ -55,11 +58,24 @@ class BluetoothGamepadHandler(
     private val _menuActions = MutableSharedFlow<MenuNavAction>(extraBufferCapacity = 24)
     val menuActions: SharedFlow<MenuNavAction> = _menuActions.asSharedFlow()
 
+    private var activeGamepadDevice: InputDevice? = null
+
     private var dpadX = 0f
     private var dpadY = 0f
+    private var stickMoveX = 0f
+    private var stickMoveY = 0f
+    private var stickTurnRate = 0f
+    private var bumperTurnRate = 0f
+    private var stickPitchRate = 0f
+    private var sprintBoost = 1f
+
     private var rTriggerLatched = false
     private var lTriggerLatched = false
     private var lastMenuNavMs = 0L
+    private var lastTrackballAccumX = 0f
+    private var lastTrackballAccumY = 0f
+    private var backDownTimeMs = 0L
+    private var backLongPressHandled = false
 
     init {
         refreshConnectedDevices()
@@ -81,6 +97,27 @@ class BluetoothGamepadHandler(
     fun recenterView() {
         onRecenter()
         _menuActions.tryEmit(MenuNavAction.RECENTER)
+    }
+
+    fun rumble(durationMs: Long) {
+        val dev = activeGamepadDevice ?: return
+        try {
+            val vib: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dev.vibratorManager.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                dev.vibrator
+            }
+            if (vib != null && vib.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vib.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vib.vibrate(durationMs)
+                }
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     fun refreshConnectedDevices() {
@@ -109,6 +146,7 @@ class BluetoothGamepadHandler(
                     name.contains("steelseries", ignoreCase = true) ||
                     name.contains("gamesir", ignoreCase = true) ||
                     name.contains("pro controller", ignoreCase = true) ||
+                    name.contains("oculus", ignoreCase = true) ||
                     name.contains("gamepad", ignoreCase = true)
                 )
 
@@ -122,6 +160,7 @@ class BluetoothGamepadHandler(
             }
         }
 
+        activeGamepadDevice = bestDevice
         if (bestDevice == null) {
             _status.value = GamepadStatus(
                 connected = false,
@@ -153,28 +192,49 @@ class BluetoothGamepadHandler(
             return handleMenuKeyDown(keyCode, event)
         }
 
+        // Long-press BACK / B / HOME-like button recenters Oculus Go 3DoF view (familiar Go gesture)
+        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+            if (event.repeatCount == 0) {
+                backDownTimeMs = SystemClock.uptimeMillis()
+                backLongPressHandled = false
+            } else if (!backLongPressHandled && SystemClock.uptimeMillis() - backDownTimeMs >= 550L) {
+                backLongPressHandled = true
+                recenterView()
+            }
+            return true
+        }
+
         if (event.repeatCount > 0) return isGameplayKey(keyCode)
 
         return when (keyCode) {
-            // Interact: Gamepad A / R2 / D-Pad Center / Enter / Space
+            // Interact: Gamepad A / R2 / Button1 / D-Pad Center / Enter / Space / Headset Hook
             KeyEvent.KEYCODE_BUTTON_A,
+            KeyEvent.KEYCODE_BUTTON_1,
             KeyEvent.KEYCODE_BUTTON_R2,
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_SPACE -> {
+            KeyEvent.KEYCODE_SPACE,
+            KeyEvent.KEYCODE_HEADSETHOOK -> {
                 engine.interact()
                 true
             }
-            // Flashlight: Gamepad X / L2 / L3 / F
+            // Flashlight: Gamepad X / Button3 / L2 / F
             KeyEvent.KEYCODE_BUTTON_X,
+            KeyEvent.KEYCODE_BUTTON_3,
             KeyEvent.KEYCODE_BUTTON_L2,
-            KeyEvent.KEYCODE_BUTTON_THUMBL,
             KeyEvent.KEYCODE_F -> {
                 engine.toggleFlashlight()
                 true
             }
-            // Recenter 3DoF Head Tracking: Gamepad Y / R3 / Select / Mode / R
+            // Sprint modifier while holding L3
+            KeyEvent.KEYCODE_BUTTON_THUMBL -> {
+                sprintBoost = 1.32f
+                applyMovement()
+                true
+            }
+            // Recenter 3DoF Head Tracking: Gamepad Y / Button4 / R3 / Select / Mode / R
             KeyEvent.KEYCODE_BUTTON_Y,
+            KeyEvent.KEYCODE_BUTTON_4,
             KeyEvent.KEYCODE_BUTTON_THUMBR,
             KeyEvent.KEYCODE_BUTTON_SELECT,
             KeyEvent.KEYCODE_BUTTON_MODE,
@@ -182,20 +242,21 @@ class BluetoothGamepadHandler(
                 recenterView()
                 true
             }
-            // Seated Smooth Turn: L1 / R1 / Q / E
+            // Seated Smooth Turn: L1 / R1 / Q / E (combined cleanly with right stick)
             KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_Q -> {
-                engine.lookTurnRate = -2.0f
+                bumperTurnRate = -2.0f
+                applyLookRates()
                 true
             }
             KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_E -> {
-                engine.lookTurnRate = 2.0f
+                bumperTurnRate = 2.0f
+                applyLookRates()
                 true
             }
-            // Pause: Gamepad B / Start / Menu / Back / Escape
-            KeyEvent.KEYCODE_BUTTON_B,
+            // Pause: Start / Menu / Button2 / Escape
             KeyEvent.KEYCODE_BUTTON_START,
+            KeyEvent.KEYCODE_BUTTON_2,
             KeyEvent.KEYCODE_MENU,
-            KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_ESCAPE -> {
                 onTogglePause()
                 true
@@ -203,22 +264,22 @@ class BluetoothGamepadHandler(
             // D-Pad Movement & Keyboard WASD fallback
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W -> {
                 dpadY = 1f
-                applyDpad()
+                applyMovement()
                 true
             }
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S -> {
                 dpadY = -1f
-                applyDpad()
+                applyMovement()
                 true
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> {
                 dpadX = -1f
-                applyDpad()
+                applyMovement()
                 true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> {
                 dpadX = 1f
-                applyDpad()
+                applyMovement()
                 true
             }
             else -> false
@@ -259,13 +320,15 @@ class BluetoothGamepadHandler(
                 _menuActions.tryEmit(MenuNavAction.RIGHT)
                 true
             }
-            // Confirm / Select: Gamepad A / R2 / D-Pad Center / L3 / R3 / Enter / Space
+            // Confirm / Select: Gamepad A / Button1 / R2 / D-Pad Center / L3 / R3 / Enter / Space / Headset Hook
             KeyEvent.KEYCODE_BUTTON_A,
+            KeyEvent.KEYCODE_BUTTON_1,
             KeyEvent.KEYCODE_BUTTON_R2,
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_SPACE,
+            KeyEvent.KEYCODE_HEADSETHOOK,
             KeyEvent.KEYCODE_BUTTON_THUMBL,
             KeyEvent.KEYCODE_BUTTON_THUMBR -> {
                 _menuActions.tryEmit(MenuNavAction.SELECT)
@@ -277,22 +340,25 @@ class BluetoothGamepadHandler(
                 _menuActions.tryEmit(MenuNavAction.START_GAME)
                 true
             }
-            // Recenter 3DoF Head Tracking: Y / Select / Mode / R
+            // Recenter 3DoF Head Tracking: Y / Button4 / Select / Mode / R
             KeyEvent.KEYCODE_BUTTON_Y,
+            KeyEvent.KEYCODE_BUTTON_4,
             KeyEvent.KEYCODE_BUTTON_SELECT,
             KeyEvent.KEYCODE_BUTTON_MODE,
             KeyEvent.KEYCODE_R -> {
                 recenterView()
                 true
             }
-            // Toggle Audio: X / M
+            // Toggle Audio: X / Button3 / M
             KeyEvent.KEYCODE_BUTTON_X,
+            KeyEvent.KEYCODE_BUTTON_3,
             KeyEvent.KEYCODE_M -> {
                 _menuActions.tryEmit(MenuNavAction.TOGGLE_AUDIO)
                 true
             }
-            // Back / Resume: B / Back / Escape
+            // Back / Resume: B / Button2 / Back / Escape
             KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_BUTTON_2,
             KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_ESCAPE -> {
                 when (engine.phase) {
@@ -305,7 +371,14 @@ class BluetoothGamepadHandler(
                         _menuActions.tryEmit(MenuNavAction.BACK)
                         true
                     }
-                    GamePhase.MENU -> keyCode == KeyEvent.KEYCODE_BUTTON_B
+                    GamePhase.MENU -> {
+                        if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_BUTTON_2) {
+                            recenterView()
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     GamePhase.PLAYING, GamePhase.JUMPSCARE -> false
                 }
             }
@@ -318,21 +391,34 @@ class BluetoothGamepadHandler(
             return isMenuHandledKey(keyCode)
         }
         return when (keyCode) {
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B -> {
+                if (!backLongPressHandled) {
+                    onTogglePause()
+                }
+                backLongPressHandled = false
+                true
+            }
+            KeyEvent.KEYCODE_BUTTON_THUMBL -> {
+                sprintBoost = 1f
+                applyMovement()
+                true
+            }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W,
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S -> {
                 dpadY = 0f
-                applyDpad()
+                applyMovement()
                 true
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A,
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> {
                 dpadX = 0f
-                applyDpad()
+                applyMovement()
                 true
             }
             KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_Q,
             KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_E -> {
-                engine.lookTurnRate = 0f
+                bumperTurnRate = 0f
+                applyLookRates()
                 true
             }
             else -> isGameplayKey(keyCode)
@@ -341,12 +427,18 @@ class BluetoothGamepadHandler(
 
     fun handleGenericMotion(event: MotionEvent): Boolean {
         val src = event.source
+        val isTrackball = (src and InputDevice.SOURCE_TRACKBALL) == InputDevice.SOURCE_TRACKBALL
         val isGamepadMotion =
             (src and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
                 (src and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                (src and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+                (src and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
+                isTrackball
 
         if (!isGamepadMotion) return false
+
+        if (isTrackball) {
+            return handleOculusGoTrackballMotion(event)
+        }
 
         val device = event.device
         val normX = normalizeAxis(event, device, MotionEvent.AXIS_X)
@@ -360,27 +452,20 @@ class BluetoothGamepadHandler(
         val hatY = deadzone(event.getAxisValue(MotionEvent.AXIS_HAT_Y))
 
         val rawStrafe = deadzone(if (abs(normX) > abs(hatX)) normX else hatX)
-        // Standard gamepad stick Y is negative when pushed forward
         val rawForward = deadzone(if (abs(normY) > abs(hatY)) -normY else -hatY)
 
-        val strafe = shapeResponseCurve(rawStrafe)
-        val forward = shapeResponseCurve(rawForward)
-
-        if (strafe != 0f || forward != 0f) {
-            engine.moveStrafeInput = strafe
-            engine.moveForwardInput = forward
-        } else {
-            engine.moveStrafeInput = dpadX
-            engine.moveForwardInput = dpadY
-        }
+        stickMoveX = shapeResponseCurve(rawStrafe)
+        stickMoveY = shapeResponseCurve(rawForward)
+        applyMovement()
 
         // Right analog stick yaw & pitch (supports Xbox/DualSense Z/RZ and RX/RY mappings)
         val rawYaw = pickAxisWithFallback(event, device, src, MotionEvent.AXIS_Z, MotionEvent.AXIS_RX)
         val rawPitch = pickAxisWithFallback(event, device, src, MotionEvent.AXIS_RZ, MotionEvent.AXIS_RY)
         val lookYaw = shapeResponseCurve(deadzone(rawYaw))
         val lookPitch = shapeResponseCurve(deadzone(rawPitch))
-        engine.lookTurnRate = lookYaw * 2.25f
-        engine.lookPitchRate = -lookPitch * 1.55f
+        stickTurnRate = lookYaw * 2.25f
+        stickPitchRate = -lookPitch * 1.55f
+        applyLookRates()
 
         // Analog R2 / RT -> Interact
         val rTrigger = maxOf(
@@ -409,6 +494,29 @@ class BluetoothGamepadHandler(
         return true
     }
 
+    private fun handleOculusGoTrackballMotion(event: MotionEvent): Boolean {
+        val dx = event.x
+        val dy = event.y
+        if (engine.phase != GamePhase.PLAYING) {
+            lastTrackballAccumX += dx
+            lastTrackballAccumY += dy
+            if (abs(lastTrackballAccumX) >= 0.45f || abs(lastTrackballAccumY) >= 0.45f) {
+                val action = if (abs(lastTrackballAccumX) >= abs(lastTrackballAccumY)) {
+                    if (lastTrackballAccumX > 0f) MenuNavAction.RIGHT else MenuNavAction.LEFT
+                } else {
+                    if (lastTrackballAccumY > 0f) MenuNavAction.DOWN else MenuNavAction.UP
+                }
+                lastTrackballAccumX = 0f
+                lastTrackballAccumY = 0f
+                _menuActions.tryEmit(action)
+            }
+            return true
+        }
+        // In gameplay, system trackball deltas steer smooth walking or turning gently
+        engine.addLookDelta(deltaYawRad = dx * 0.22f, deltaPitchRad = -dy * 0.16f)
+        return true
+    }
+
     private fun handleMenuMotion(
         event: MotionEvent,
         normX: Float,
@@ -417,7 +525,6 @@ class BluetoothGamepadHandler(
         val device = event.device
         val src = event.source
 
-        // Allow Left Stick, D-Pad Hat, or Right Stick to steer menu focus
         val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
         val rightX = pickAxisWithFallback(event, device, src, MotionEvent.AXIS_Z, MotionEvent.AXIS_RX)
@@ -449,7 +556,6 @@ class BluetoothGamepadHandler(
             lastMenuNavMs = 0L
         }
 
-        // Analog R2 / RT confirms focused menu control
         val rTrigger = maxOf(
             event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
             event.getAxisValue(MotionEvent.AXIS_GAS)
@@ -461,7 +567,6 @@ class BluetoothGamepadHandler(
             rTriggerLatched = false
         }
 
-        // Analog L2 / LT steps back / resumes
         val lTrigger = maxOf(
             event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
             event.getAxisValue(MotionEvent.AXIS_BRAKE)
@@ -507,9 +612,16 @@ class BluetoothGamepadHandler(
         return normalized.coerceIn(-1f, 1f)
     }
 
-    private fun applyDpad() {
-        engine.moveStrafeInput = dpadX
-        engine.moveForwardInput = dpadY
+    private fun applyMovement() {
+        val baseX = if (abs(stickMoveX) > 0.01f) stickMoveX else dpadX
+        val baseY = if (abs(stickMoveY) > 0.01f) stickMoveY else dpadY
+        engine.moveStrafeInput = (baseX * sprintBoost).coerceIn(-1.35f, 1.35f)
+        engine.moveForwardInput = (baseY * sprintBoost).coerceIn(-1.35f, 1.35f)
+    }
+
+    private fun applyLookRates() {
+        engine.lookTurnRate = (stickTurnRate + bumperTurnRate).coerceIn(-2.6f, 2.6f)
+        engine.lookPitchRate = stickPitchRate
     }
 
     private fun deadzone(v: Float): Float = if (abs(v) < 0.16f) 0f else v
@@ -530,6 +642,7 @@ class BluetoothGamepadHandler(
             lower.contains("moga") -> "MOGA BT"
             lower.contains("steelseries") -> "Stratus"
             lower.contains("pro controller") -> "Switch Pro"
+            lower.contains("oculus") -> "Oculus Pad"
             isBluetooth -> "BT Gamepad"
             else -> "Gamepad"
         }
@@ -540,6 +653,10 @@ class BluetoothGamepadHandler(
         KeyEvent.KEYCODE_BUTTON_B,
         KeyEvent.KEYCODE_BUTTON_X,
         KeyEvent.KEYCODE_BUTTON_Y,
+        KeyEvent.KEYCODE_BUTTON_1,
+        KeyEvent.KEYCODE_BUTTON_2,
+        KeyEvent.KEYCODE_BUTTON_3,
+        KeyEvent.KEYCODE_BUTTON_4,
         KeyEvent.KEYCODE_BUTTON_L1,
         KeyEvent.KEYCODE_BUTTON_R1,
         KeyEvent.KEYCODE_BUTTON_L2,
@@ -548,6 +665,7 @@ class BluetoothGamepadHandler(
         KeyEvent.KEYCODE_BUTTON_SELECT,
         KeyEvent.KEYCODE_BUTTON_MODE,
         KeyEvent.KEYCODE_MENU,
+        KeyEvent.KEYCODE_HEADSETHOOK,
         KeyEvent.KEYCODE_BUTTON_THUMBL,
         KeyEvent.KEYCODE_BUTTON_THUMBR,
         KeyEvent.KEYCODE_DPAD_CENTER,
@@ -566,6 +684,10 @@ class BluetoothGamepadHandler(
         KeyEvent.KEYCODE_BUTTON_B,
         KeyEvent.KEYCODE_BUTTON_X,
         KeyEvent.KEYCODE_BUTTON_Y,
+        KeyEvent.KEYCODE_BUTTON_1,
+        KeyEvent.KEYCODE_BUTTON_2,
+        KeyEvent.KEYCODE_BUTTON_3,
+        KeyEvent.KEYCODE_BUTTON_4,
         KeyEvent.KEYCODE_BUTTON_L1,
         KeyEvent.KEYCODE_BUTTON_R1,
         KeyEvent.KEYCODE_BUTTON_L2,
@@ -574,6 +696,7 @@ class BluetoothGamepadHandler(
         KeyEvent.KEYCODE_BUTTON_SELECT,
         KeyEvent.KEYCODE_BUTTON_MODE,
         KeyEvent.KEYCODE_MENU,
+        KeyEvent.KEYCODE_HEADSETHOOK,
         KeyEvent.KEYCODE_BUTTON_THUMBL,
         KeyEvent.KEYCODE_BUTTON_THUMBR,
         KeyEvent.KEYCODE_DPAD_CENTER,

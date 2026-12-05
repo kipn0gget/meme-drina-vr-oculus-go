@@ -419,7 +419,7 @@ class SlendrinaGameTest {
         composeRule.waitForIdle()
         val barNode = composeRule.onNodeWithTag("vr_hud_objectives_bar").assertIsDisplayed()
         val topPx = barNode.fetchSemanticsNode().boundsInRoot.top
-        assertTrue("VR Books/Keys HUD bar should be lowered from top edge (topPx=$topPx)", topPx >= 50f)
+        assertTrue("VR Books/Keys HUD bar should be centered inside optical sweet spot (topPx=$topPx)", topPx >= 95f)
         composeRule.onNodeWithTag("hud_toggle_render_mode").assertDoesNotExist()
         composeRule.onNodeWithTag("hud_recenter").assertIsDisplayed()
         composeRule.onNodeWithTag("hud_pause").assertIsDisplayed()
@@ -448,5 +448,62 @@ class SlendrinaGameTest {
         composeRule.onNodeWithTag("pause_resume_button").assertIsDisplayed()
         composeRule.onNodeWithTag("pause_recenter_button").assertIsDisplayed()
         composeRule.onNodeWithTag("pause_switch_mode_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun oculusGoInputAndOpticsEnhancementsWork() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val engine = GameEngine()
+        var recentered = false
+        var paused = false
+        val handler = BluetoothGamepadHandler(
+            context = context,
+            engine = engine,
+            onRecenter = { recentered = true },
+            onTogglePause = { paused = true }
+        )
+
+        engine.startNewGame(GameMap.HOUSE, Difficulty.MEDIUM)
+
+        // Holding R1 while moving left stick must preserve bumper turn rate
+        assertTrue(handler.handleKeyDown(KeyEvent.KEYCODE_BUTTON_R1, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_R1)))
+        val leftStickOnly = MotionEvent.obtain(
+            0L, 40L, MotionEvent.ACTION_MOVE,
+            1,
+            arrayOf(MotionEvent.PointerProperties().apply { id = 0 }),
+            arrayOf(
+                MotionEvent.PointerCoords().apply {
+                    setAxisValue(MotionEvent.AXIS_Y, -0.9f)
+                }
+            ),
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK, 0
+        )
+        assertTrue(handler.handleGenericMotion(leftStickOnly))
+        assertTrue("R1 bumper lookTurnRate should remain active during left-stick walk", engine.lookTurnRate > 1.5f)
+        leftStickOnly.recycle()
+        assertTrue(handler.handleKeyUp(KeyEvent.KEYCODE_BUTTON_R1))
+
+        // Short tap B triggers pause on key up
+        assertTrue(handler.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_B)))
+        assertTrue(handler.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_B)))
+        assertTrue(paused)
+
+        // Oculus Go trackball motion steers yaw gently in gameplay
+        engine.resumeGame()
+        val yawBefore = engine.baseYawRad
+        val trackball = MotionEvent.obtain(0L, 60L, MotionEvent.ACTION_MOVE, 0.8f, 0f, 0).apply {
+            source = InputDevice.SOURCE_TRACKBALL
+        }
+        assertTrue(handler.handleGenericMotion(trackball))
+        assertNotEquals(yawBefore, engine.baseYawRad, 0.001f)
+        trackball.recycle()
+
+        // Verify Oculus Go 72Hz prediction lead and Fresnel lens constants
+        assertTrue(
+            com.example.gl.OculusGoDisplayProfile.predictionSecFor(com.example.data.VrRefreshRate.HZ_72) <
+                com.example.gl.OculusGoDisplayProfile.predictionSecFor(com.example.data.VrRefreshRate.HZ_60)
+        )
+        assertTrue(com.example.gl.OculusGoDisplayProfile.FRESNEL_DISTORTION_K1 > 0f)
+        assertTrue(com.example.gl.OculusGoDisplayProfile.FRESNEL_CHROMATIC_SHIFT > 0f)
     }
 }

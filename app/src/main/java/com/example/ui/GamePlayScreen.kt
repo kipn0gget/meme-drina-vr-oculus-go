@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -141,40 +142,26 @@ fun GamePlayScreen(
             )
         }
 
-        // Render Stereoscopic VR SBS HUD
+        // Render Stereoscopic VR SBS HUD (all controls centered inside each eye's optical sweet spot)
         if (hud.phase == GamePhase.PLAYING) {
             Row(modifier = Modifier.fillMaxSize()) {
                 VrEyeHudOverlay(
                     hud = hud,
                     gamepadStatus = gamepadStatus,
+                    isLeftEye = true,
                     isPrimaryFocusEye = true,
+                    onRecenter = onRecenter,
+                    onPauseToggle = onPauseToggle,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 VrEyeHudOverlay(
                     hud = hud,
                     gamepadStatus = gamepadStatus,
+                    isLeftEye = false,
                     isPrimaryFocusEye = false,
+                    onRecenter = onRecenter,
+                    onPauseToggle = onPauseToggle,
                     modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
-            // Quick corner toggles for recenter and pause
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                SmallHudIconButton(
-                    icon = Icons.Default.CenterFocusStrong,
-                    description = "Recenter 3DoF",
-                    onClick = onRecenter,
-                    modifier = Modifier.testTag("hud_recenter")
-                )
-                SmallHudIconButton(
-                    icon = Icons.Default.Pause,
-                    description = "Pause",
-                    onClick = onPauseToggle,
-                    modifier = Modifier.testTag("hud_pause")
                 )
             }
         }
@@ -217,32 +204,45 @@ fun GamePlayScreen(
 private fun VrEyeHudOverlay(
     hud: HudSnapshot,
     gamepadStatus: GamepadStatus,
+    isLeftEye: Boolean,
     isPrimaryFocusEye: Boolean,
+    onRecenter: () -> Unit,
+    onPauseToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Positive inward stereo convergence (Left eye shifts right, Right eye shifts left toward center)
+    val stereoShiftX = if (isLeftEye) 8.dp else (-8).dp
+    fun Modifier.eyeTag(tag: String): Modifier = if (isPrimaryFocusEye) this.testTag(tag) else this
+
     BoxWithConstraints(
         modifier = modifier.padding(horizontal = 24.dp)
     ) {
-        // Place Books & Keys lower into the clear optical sweet spot of VR Fresnel lenses
-        val topHudPadding = (maxHeight * 0.14f).coerceIn(58.dp, 112.dp)
-        val bottomHudPadding = (maxHeight * 0.10f).coerceIn(36.dp, 84.dp)
+        // Position Books, Keys, Progress Bar & Prompts inside the central sweet spot of Oculus Go Fresnel lenses
+        val topHudPadding = (maxHeight * 0.31f).coerceIn(104.dp, 224.dp)
+        val promptBottomPadding = (maxHeight * 0.31f).coerceIn(104.dp, 224.dp)
+        val controlsBottomPadding = (maxHeight * 0.20f).coerceIn(60.dp, 148.dp)
 
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = ObsidianVoid.copy(alpha = 0.66f),
-            border = BorderStroke(1.dp, BorderSmoke.copy(alpha = 0.7f)),
+            color = ObsidianVoid.copy(alpha = 0.68f),
+            border = BorderStroke(1.dp, BorderSmoke.copy(alpha = 0.72f)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = topHudPadding)
-                .let { m -> if (isPrimaryFocusEye) m.testTag("vr_hud_objectives_bar") else m }
+                .offset(x = stereoShiftX)
+                .graphicsLayer {
+                    scaleX = 0.78f
+                    scaleY = 0.78f
+                }
+                .eyeTag("vr_hud_objectives_bar")
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
@@ -253,7 +253,7 @@ private fun VrEyeHudOverlay(
                             imageVector = Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = "Books",
                             tint = if (hud.exitUnlocked) SpectralTeal else TarnishedBrass,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                         Text(
                             text = "BOOKS ${hud.booksCollected}/${hud.totalBooks}",
@@ -270,7 +270,7 @@ private fun VrEyeHudOverlay(
                             imageVector = Icons.Default.VpnKey,
                             contentDescription = "Keys",
                             tint = TarnishedBrass,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                         Text(
                             text = "KEYS ${hud.keysHeld}",
@@ -290,14 +290,14 @@ private fun VrEyeHudOverlay(
                     color = if (hud.sanity < 35f) BloodCrimson else SpectralTeal,
                     trackColor = CryptSurface.copy(alpha = 0.65f),
                     modifier = Modifier
-                        .width(136.dp)
-                        .height(4.dp)
+                        .width(114.dp)
+                        .height(3.5.dp)
                         .clip(RoundedCornerShape(2.dp))
                 )
             }
         }
 
-        // Interaction Prompt below gaze reticle
+        // Interaction Prompt / Toast centered just below gaze reticle
         if (hud.promptText != null) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -305,14 +305,19 @@ private fun VrEyeHudOverlay(
                 border = BorderStroke(1.dp, TarnishedBrass.copy(alpha = 0.7f)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomHudPadding)
+                    .padding(bottom = promptBottomPadding)
+                    .offset(x = stereoShiftX)
+                    .graphicsLayer {
+                        scaleX = 0.82f
+                        scaleY = 0.82f
+                    }
             ) {
                 Text(
                     text = hud.promptText,
                     style = MaterialTheme.typography.labelSmall,
                     color = ParchmentAsh,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
         } else if (hud.toastText != null) {
@@ -323,20 +328,48 @@ private fun VrEyeHudOverlay(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomHudPadding)
+                    .padding(bottom = promptBottomPadding)
+                    .offset(x = stereoShiftX)
+                    .graphicsLayer {
+                        scaleX = 0.82f
+                        scaleY = 0.82f
+                    }
             )
         }
 
-        if (gamepadStatus.connected) {
-            Text(
-                text = gamepadStatus.shortLabel,
-                style = MaterialTheme.typography.labelSmall,
-                fontSize = 9.sp,
-                color = SpectralTeal.copy(alpha = 0.8f),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = 18.dp, end = 6.dp)
+        // Centered compact VR utility buttons & gamepad pill inside both eyes
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = controlsBottomPadding)
+                .offset(x = stereoShiftX)
+                .graphicsLayer {
+                    scaleX = 0.72f
+                    scaleY = 0.72f
+                },
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SmallHudIconButton(
+                icon = Icons.Default.CenterFocusStrong,
+                description = "Recenter 3DoF",
+                onClick = onRecenter,
+                modifier = Modifier.eyeTag("hud_recenter")
             )
+            SmallHudIconButton(
+                icon = Icons.Default.Pause,
+                description = "Pause",
+                onClick = onPauseToggle,
+                modifier = Modifier.eyeTag("hud_pause")
+            )
+            if (gamepadStatus.connected) {
+                Text(
+                    text = gamepadStatus.shortLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 9.sp,
+                    color = SpectralTeal.copy(alpha = 0.85f)
+                )
+            }
         }
     }
 }
@@ -422,7 +455,7 @@ private fun PauseOverlay(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             PauseCard(
@@ -433,7 +466,7 @@ private fun PauseOverlay(
                 onRecenter = onRecenter,
                 onRestart = onRestart,
                 onExitToMenu = onExitToMenu,
-                modifier = Modifier.offset(x = (-2).dp)
+                modifier = Modifier.offset(x = 8.dp)
             )
         }
         Box(
@@ -446,7 +479,7 @@ private fun PauseOverlay(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             PauseCard(
@@ -457,7 +490,7 @@ private fun PauseOverlay(
                 onRecenter = onRecenter,
                 onRestart = onRestart,
                 onExitToMenu = onExitToMenu,
-                modifier = Modifier.offset(x = 2.dp)
+                modifier = Modifier.offset(x = (-8).dp)
             )
         }
     }
@@ -483,11 +516,11 @@ private fun PauseCard(
         color = CryptSurface.copy(alpha = 0.92f),
         border = BorderStroke(1.5.dp, BorderSmoke),
         modifier = modifier
-            .widthIn(max = 280.dp)
-            .fillMaxWidth(0.76f)
+            .widthIn(max = 236.dp)
+            .fillMaxWidth(0.60f)
             .graphicsLayer {
-                scaleX = 0.84f
-                scaleY = 0.84f
+                scaleX = 0.56f
+                scaleY = 0.56f
             }
     ) {
         Column(
@@ -541,6 +574,7 @@ private fun PauseCard(
             ) {
                 OutlinedButton(
                     onClick = onRestart,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                     border = BorderStroke(
                         if (focusedKey == "restart") 2.dp else 1.dp,
                         if (focusedKey == "restart") TarnishedBrass else BorderSmoke
@@ -551,10 +585,11 @@ private fun PauseCard(
                         .vrControl()
                         .eyeTag("pause_restart_button")
                 ) {
-                    Text("RESTART", color = TarnishedBrass, maxLines = 1)
+                    Text("RESTART", color = TarnishedBrass, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = onExitToMenu,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                     border = BorderStroke(
                         if (focusedKey == "menu") 2.dp else 1.dp,
                         if (focusedKey == "menu") TarnishedBrass else BorderSmoke
@@ -565,7 +600,7 @@ private fun PauseCard(
                         .vrControl()
                         .eyeTag("pause_menu_button")
                 ) {
-                    Text("VR MENU", color = MistGrey, maxLines = 1)
+                    Text("VR MENU", color = MistGrey, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Text(
@@ -619,7 +654,7 @@ private fun EndGameOverlay(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             EndGameCard(
@@ -630,7 +665,7 @@ private fun EndGameOverlay(
                 focusedKey = focusedKey,
                 onRestart = onRestart,
                 onExitToMenu = onExitToMenu,
-                modifier = Modifier.offset(x = (-2).dp)
+                modifier = Modifier.offset(x = 8.dp)
             )
         }
         Box(
@@ -643,7 +678,7 @@ private fun EndGameOverlay(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             EndGameCard(
@@ -654,7 +689,7 @@ private fun EndGameOverlay(
                 focusedKey = focusedKey,
                 onRestart = onRestart,
                 onExitToMenu = onExitToMenu,
-                modifier = Modifier.offset(x = 2.dp)
+                modifier = Modifier.offset(x = (-8).dp)
             )
         }
     }
@@ -680,11 +715,11 @@ private fun EndGameCard(
         color = CryptSurface.copy(alpha = 0.94f),
         border = BorderStroke(2.dp, if (victory) SpectralTeal else BloodCrimson),
         modifier = modifier
-            .widthIn(max = 286.dp)
-            .fillMaxWidth(0.76f)
+            .widthIn(max = 240.dp)
+            .fillMaxWidth(0.60f)
             .graphicsLayer {
-                scaleX = 0.84f
-                scaleY = 0.84f
+                scaleX = 0.56f
+                scaleY = 0.56f
             }
     ) {
         Column(
@@ -732,6 +767,7 @@ private fun EndGameCard(
             ) {
                 Button(
                     onClick = onRestart,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (victory) SpectralTeal else BloodCrimson,
                         contentColor = if (victory) ObsidianVoid else ParchmentAsh
@@ -743,12 +779,13 @@ private fun EndGameCard(
                         .vrControl()
                         .eyeTag("end_restart_button")
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("RETRY", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = onExitToMenu,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                     border = BorderStroke(
                         if (focusedKey == "menu") 2.dp else 1.dp,
                         if (focusedKey == "menu") TarnishedBrass else BorderSmoke

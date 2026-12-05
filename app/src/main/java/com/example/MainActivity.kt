@@ -193,6 +193,12 @@ class MainActivity : ComponentActivity() {
     private fun configureFullscreenWindow() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                window.setSustainedPerformanceMode(true)
+            } catch (_: Throwable) {
+            }
+        }
         @Suppress("DEPRECATION")
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -245,10 +251,10 @@ class MainActivity : ComponentActivity() {
                 windowManager.defaultDisplay
             }
             val modes = activeDisplay?.supportedModes
-            val bestMode = modes?.maxWithOrNull(
+            val bestMode = modes?.minWithOrNull(
                 compareBy<Display.Mode>(
-                    { it.physicalWidth.toLong() * it.physicalHeight.toLong() },
-                    { -kotlin.math.abs(it.refreshRate - targetHz.toFloat()) }
+                    { kotlin.math.abs(it.refreshRate - targetHz.toFloat()) },
+                    { -(it.physicalWidth.toLong() * it.physicalHeight.toLong()) }
                 )
             )
             window.attributes = window.attributes.apply {

@@ -40,6 +40,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,6 +96,7 @@ import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.ParchmentAsh
 import com.example.ui.theme.SpectralTeal
 import com.example.ui.theme.TarnishedBrass
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlin.math.abs
@@ -130,6 +133,8 @@ fun MainMenuScreen(
 ) {
     // 2D cursor across the VR menu grid driven by Bluetooth Gamepad & 3DoF Head Gaze
     var focusedItemKey by remember { mutableStateOf("start") }
+    var gazeHoverKey by remember { mutableStateOf<String?>(null) }
+    var gazeDwellProgress by remember { mutableFloatStateOf(0f) }
     var lastGazeYaw by remember { mutableStateOf(headPose.yawRad) }
     var lastGazePitch by remember { mutableStateOf(headPose.pitchRad) }
 
@@ -201,9 +206,13 @@ fun MainMenuScreen(
         }
     }
 
-    // 3DoF Head-Tracking Gaze Selection: highlight the button under the center reticle when looking around
+    // 3DoF Head-Tracking Gaze Selection: highlight & dwell-click the button under the center reticle
     LaunchedEffect(headPose.yawRad, headPose.pitchRad, settings.headTrackingEnabled) {
-        if (!settings.headTrackingEnabled || !hasHardwareGyro) return@LaunchedEffect
+        if (!settings.headTrackingEnabled || !hasHardwareGyro) {
+            gazeHoverKey = null
+            gazeDwellProgress = 0f
+            return@LaunchedEffect
+        }
         val deltaYaw = abs(headPose.yawRad - lastGazeYaw)
         val deltaPitch = abs(headPose.pitchRad - lastGazePitch)
         if (deltaYaw > 0.015f || deltaPitch > 0.015f) {
@@ -211,10 +220,27 @@ fun MainMenuScreen(
             lastGazePitch = headPose.pitchRad
             val gazePoint = leftEyeBounds.value?.center ?: return@LaunchedEffect
             val hit = leftItemBounds.entries.firstOrNull { (_, rect) -> rect.contains(gazePoint) }?.key
+            gazeHoverKey = hit
             if (hit != null && hit != focusedItemKey) {
                 focusedItemKey = hit
             }
         }
+    }
+
+    LaunchedEffect(gazeHoverKey, settings.headTrackingEnabled, hasHardwareGyro) {
+        val target = gazeHoverKey
+        if (target == null || !settings.headTrackingEnabled || !hasHardwareGyro) {
+            gazeDwellProgress = 0f
+            return@LaunchedEffect
+        }
+        gazeDwellProgress = 0f
+        val steps = 24
+        for (i in 1..steps) {
+            delay(50L)
+            gazeDwellProgress = i / steps.toFloat()
+        }
+        activateKey(target)
+        gazeDwellProgress = 0f
     }
 
     Row(modifier = Modifier.fillMaxSize()) {
@@ -223,6 +249,7 @@ fun MainMenuScreen(
             isPrimaryFocusEye = true,
             slendrinaPortrait = slendrinaPortrait,
             headPose = headPose,
+            gazeDwellProgress = gazeDwellProgress,
             headTrackingEnabled = settings.headTrackingEnabled,
             hasHardwareGyro = hasHardwareGyro,
             imuStatus = imuStatus,
@@ -275,6 +302,7 @@ fun MainMenuScreen(
             isPrimaryFocusEye = false,
             slendrinaPortrait = slendrinaPortrait,
             headPose = headPose,
+            gazeDwellProgress = gazeDwellProgress,
             headTrackingEnabled = settings.headTrackingEnabled,
             hasHardwareGyro = hasHardwareGyro,
             imuStatus = imuStatus,
@@ -323,6 +351,7 @@ private fun VrEyeMenuViewport(
     isPrimaryFocusEye: Boolean,
     slendrinaPortrait: ImageBitmap?,
     headPose: HeadPose,
+    gazeDwellProgress: Float,
     headTrackingEnabled: Boolean,
     hasHardwareGyro: Boolean,
     imuStatus: ImuStatus,
@@ -342,15 +371,16 @@ private fun VrEyeMenuViewport(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    // Spatial 3DoF head-tracking shift: turning head right shifts world-anchored panel left
+    // Spatial 3DoF head-tracking shift: kept bounded so the menu stays near the lens sweet spot
     val headShiftXPx = with(density) {
-        if (headTrackingEnabled) (-headPose.yawRad * 260f).coerceIn(-160f, 160f).dp.toPx() else 0f
+        if (headTrackingEnabled) (-headPose.yawRad * 180f).coerceIn(-85f, 85f).dp.toPx() else 0f
     }
     val headShiftYPx = with(density) {
-        if (headTrackingEnabled) (headPose.pitchRad * 220f).coerceIn(-110f, 110f).dp.toPx() else 0f
+        if (headTrackingEnabled) (headPose.pitchRad * 150f).coerceIn(-65f, 65f).dp.toPx() else 0f
     }
+    // Positive inward stereo convergence (Left eye shifts right, Right eye shifts left toward center)
     val stereoParallaxPx = with(density) {
-        (if (isLeftEye) (-2.5f).dp else 2.5f.dp).toPx()
+        (if (isLeftEye) 8.dp else (-8).dp).toPx()
     }
 
     fun Modifier.vrControl(id: String): Modifier = this
@@ -388,20 +418,20 @@ private fun VrEyeMenuViewport(
                     base
                 }
             }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         val isWideVrEye = maxWidth >= 240.dp
-        val panelScale = if (isWideVrEye) 0.78f else 0.85f
+        val panelScale = if (isWideVrEye) 0.56f else 0.68f
         val panelWidthModifier = if (isWideVrEye) {
-            Modifier.widthIn(max = 292.dp).fillMaxWidth(0.74f)
+            Modifier.widthIn(max = 236.dp).fillMaxWidth(0.58f)
         } else {
-            Modifier.fillMaxWidth()
+            Modifier.fillMaxWidth(0.92f)
         }
 
         // Smaller-scale floating 3D-tracked stereoscopic VR menu window
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             color = CryptSurface.copy(alpha = 0.80f),
             border = BorderStroke(1.dp, BorderSmoke.copy(alpha = 0.9f)),
             modifier = panelWidthModifier
@@ -421,10 +451,10 @@ private fun VrEyeMenuViewport(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                // Header Row (Portrait + Title + Recenter/Audio) & VR Optics Bar
+                // Header Row (Portrait + Title + VR Badge) & VR Optics / Audio Row
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -460,8 +490,8 @@ private fun VrEyeMenuViewport(
                                 text = "SLENDRINA GO",
                                 fontFamily = CinzelFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                letterSpacing = 0.8.sp,
+                                fontSize = 14.sp,
+                                letterSpacing = 0.6.sp,
                                 color = ParchmentAsh,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -469,63 +499,6 @@ private fun VrEyeMenuViewport(
                             )
                         }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val recenterFocused = focusedItemKey == "recenter"
-                            Surface(
-                                shape = RoundedCornerShape(9.dp),
-                                color = CryptSurfaceElevated,
-                                border = BorderStroke(
-                                    if (recenterFocused) 2.dp else 1.dp,
-                                    if (recenterFocused) TarnishedBrass else BorderSmoke
-                                ),
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .vrControl("recenter")
-                                    .eyeTestTag("recenter_vr_button")
-                            ) {
-                                IconButton(onClick = onRecenter) {
-                                    Icon(
-                                        imageVector = Icons.Default.CenterFocusStrong,
-                                        contentDescription = "Recenter 3DoF VR view",
-                                        tint = if (recenterFocused) TarnishedBrass else ParchmentAsh,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-
-                            val audioFocused = focusedItemKey == "audio"
-                            Surface(
-                                shape = RoundedCornerShape(9.dp),
-                                color = CryptSurfaceElevated,
-                                border = BorderStroke(
-                                    if (audioFocused) 2.dp else 1.dp,
-                                    if (audioFocused) TarnishedBrass else BorderSmoke
-                                ),
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .vrControl("audio")
-                                    .eyeTestTag("toggle_audio_button")
-                            ) {
-                                IconButton(onClick = onToggleAudio) {
-                                    Icon(
-                                        imageVector = if (settings.audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                                        contentDescription = "Toggle audio",
-                                        tint = if (settings.audioEnabled) TarnishedBrass else MistGrey,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = BloodCrimson.copy(alpha = 0.22f),
@@ -536,7 +509,7 @@ private fun VrEyeMenuViewport(
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -546,14 +519,20 @@ private fun VrEyeMenuViewport(
                                     modifier = Modifier.size(10.dp)
                                 )
                                 Text(
-                                    text = "VR ONLY",
+                                    text = "VR",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 8.5.sp,
                                     color = ParchmentAsh
                                 )
                             }
                         }
+                    }
 
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         val hzFocused = focusedItemKey == "hz"
                         val is72Hz = settings.refreshRate == VrRefreshRate.HZ_72
                         Surface(
@@ -585,6 +564,52 @@ private fun VrEyeMenuViewport(
                                     fontWeight = FontWeight.Bold,
                                     color = if (is72Hz) SpectralTeal else MistGrey,
                                     maxLines = 1
+                                )
+                            }
+                        }
+
+                        val recenterFocused = focusedItemKey == "recenter"
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = CryptSurfaceElevated,
+                            border = BorderStroke(
+                                if (recenterFocused) 2.dp else 1.dp,
+                                if (recenterFocused) TarnishedBrass else BorderSmoke
+                            ),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .vrControl("recenter")
+                                .eyeTestTag("recenter_vr_button")
+                        ) {
+                            IconButton(onClick = onRecenter) {
+                                Icon(
+                                    imageVector = Icons.Default.CenterFocusStrong,
+                                    contentDescription = "Recenter 3DoF VR view",
+                                    tint = if (recenterFocused) TarnishedBrass else ParchmentAsh,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        val audioFocused = focusedItemKey == "audio"
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = CryptSurfaceElevated,
+                            border = BorderStroke(
+                                if (audioFocused) 2.dp else 1.dp,
+                                if (audioFocused) TarnishedBrass else BorderSmoke
+                            ),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .vrControl("audio")
+                                .eyeTestTag("toggle_audio_button")
+                        ) {
+                            IconButton(onClick = onToggleAudio) {
+                                Icon(
+                                    imageVector = if (settings.audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                    contentDescription = "Toggle audio",
+                                    tint = if (settings.audioEnabled) TarnishedBrass else MistGrey,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -774,7 +799,7 @@ private fun VrEyeMenuViewport(
                 }
 
                 Text(
-                    text = "Gamepad: Stick/D-Pad Nav • A/R2 Select • X Audio • Y Recenter",
+                    text = "Gaze 1.2s / Gamepad: A/R2 Select • X Audio • Y/Hold B Recenter",
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 8.5.sp,
                     color = MistGrey,
@@ -785,14 +810,28 @@ private fun VrEyeMenuViewport(
             }
         }
 
-        // Subtle VR Gaze Reticle centered in each eye when 3DoF head tracking is active
+        // Subtle VR Gaze Reticle + Dwell Progress Ring centered in each eye when 3DoF head tracking is active
         if (headTrackingEnabled && hasHardwareGyro) {
             Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(TarnishedBrass.copy(alpha = 0.85f))
-            )
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.offset(x = if (isLeftEye) 4.dp else (-4).dp)
+            ) {
+                if (gazeDwellProgress > 0.04f) {
+                    CircularProgressIndicator(
+                        progress = { gazeDwellProgress },
+                        color = TarnishedBrass,
+                        trackColor = ObsidianVoid.copy(alpha = 0.45f),
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(TarnishedBrass.copy(alpha = 0.88f))
+                )
+            }
         }
     }
 }
@@ -818,7 +857,7 @@ private fun VrMapCard(
             }
         ),
         modifier = modifier
-            .height(78.dp)
+            .height(66.dp)
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
