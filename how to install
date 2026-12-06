@@ -1,0 +1,11 @@
+Download the APK file:
+Open your browser or file manager and download the .apk file from a trustworthy source (such as the app developer's official site).
+Verification: The .apk file appears in your Downloads folder or browser downloads list.
+Allow installing unknown apps:
+min.Tap the .apk file to start installation. 
+If Android blocks it, tap Settings in the prompt (or go to Settings > Apps > Special app access > Install unknown apps), select the browser or file manager you used, and turn on Allow from this source.
+Verification: Returning to the installer no longer shows the blocked-source warning and displays the app's name and permissions.
+Install and open the app 
+Tap Install, wait for the installation to finish, and then tap Open. 
+Consider turning the Allow from this source toggle back off afterward for extra security.
+Verification: The app launches normally and appears in your app drawer.
