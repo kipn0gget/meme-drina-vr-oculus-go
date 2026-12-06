@@ -1,16 +1,13 @@
-1.Enable Developer Mode:
-Open the Meta Horizon / Oculus app on your phone, select your paired Oculus Go headset, go to More Settings (or headset settings), and turn Developer Mode on.
-Verification: Restarting or checking the headset menu reveals Unknown Sources under your library or app view.
+## Installation (Oculus Go)
 
-2.Prepare ADB on your computer:
-Download and extract Android SDK Platform-Tools on your PC or Mac, open a terminal or command prompt in that folder, and place your .apk file in an easy-to-reach folder (such as your desktop or the platform-tools folder).
-Verification: Running adb devices in your terminal or command prompt outputs an adb command response without a "command not recognized" error.
+1. **Enable Developer Mode**
+   Open the Meta Horizon / Oculus app on your phone, select your paired **Oculus Go**, go to **More Settings**, and enable **Developer Mode**.
 
-3.Connect and authorize the headset:
-Plug your Oculus Go into your computer with a USB data cable, put the headset on, and select Allow on the USB debugging / RSA authorization prompt.
-Verification: Running adb devices again lists your Oculus Go serial ID as device instead of unauthorized.
+2. **Connect via USB and Authorize ADB**
+   Connect your Oculus Go to your computer using a USB data cable, put on the headset, and select **Allow** on the USB debugging prompt.
 
-4.Install and launch the APK:
-Run adb install path\to\your-game.apk (or type adb install  followed by a space and drag the .apk file into the terminal window) and press Enter. 
-Afterward, open Library > Unknown Sources inside the headset and select your app.
-Verification: The terminal prints Success, and the game appears in Unknown Sources and launches in VR.
+3. **Install the APK**
+   Open a terminal or command prompt in the folder containing `Meme-drina vr ediotion.apk` and run:
+
+   ```bash
+   adb install "Meme-drina vr ediotion.apk"
