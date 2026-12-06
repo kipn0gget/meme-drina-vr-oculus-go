@@ -1,6 +1,6 @@
 {
-  "name": "Remix Slendrina Go VR",
-  "description": "A first-person 3D survival horror game rebuilt for Oculus Go Gen 1 with stereoscopic SBS VR rendering, 3DoF head tracking, Gear VR/Go controller support, and all three haunted maps unlocked.",
+  "name": "Meme-drina Go VR",
+  "description": "A first-person 3D survival horror game rebuilt for Oculus Go Gen 1 with stereoscopic SBS VR rendering, 3DoF head tracking, Bluetooth gamepad support, and six haunted maps.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

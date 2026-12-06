@@ -29,6 +29,7 @@ interface GameAudioEvents {
     fun onSlendrinaAppear(closeRange: Boolean)
     fun onJumpscare()
     fun onVictory()
+    fun onGameOver() {}
     fun onRatSqueak(pan: Float, distance: Float) {}
     fun onBatChirp(pan: Float, distance: Float) {}
 }
@@ -300,6 +301,7 @@ class GameEngine(
                 if (jumpscareTimer <= 0f) {
                     phase = GamePhase.GAME_OVER
                     screenShake = 0f
+                    audioEvents?.onGameOver()
                 }
                 return
             }
@@ -755,6 +757,12 @@ class GameEngine(
         slendrinaAlpha = 1f
         stareIntensity = 1f
         audioEvents?.onJumpscare()
+    }
+
+    internal fun triggerJumpscareForTest() {
+        synchronized(lock) {
+            triggerJumpscareLocked()
+        }
     }
 
     private fun triggerVictoryLocked() {

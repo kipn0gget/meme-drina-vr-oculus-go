@@ -484,14 +484,14 @@ private fun VrEyeMenuViewport(
                                 ) {
                                     Image(
                                         bitmap = slendrinaPortrait,
-                                        contentDescription = "Slendrina Chihuahua nun emblem",
+                                        contentDescription = "Meme-drina Chihuahua nun emblem",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
                             }
                             Text(
-                                text = "SLENDRINA GO",
+                                text = "MEME-DRINA GO",
                                 fontFamily = CinzelFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,

@@ -591,4 +591,113 @@ class SlendrinaGameTest {
         assertTrue("Bat should fly across cemetery airspace", targetBat.x != startX || targetBat.z != startZ)
         assertTrue("Bat coordinates must stay finite", !targetBat.x.isNaN() && !targetBat.y.isNaN() && !targetBat.z.isNaN())
     }
+
+    @Test
+    fun gameOverTriggersEvilLaughCallbackAndEchoingAudioEngine() {
+        var gameOverCount = 0
+        val audioEvents = object : com.example.game.GameAudioEvents {
+            override fun onFootstep() {}
+            override fun onBookCollected(collected: Int, total: Int) {}
+            override fun onKeyCollected() {}
+            override fun onDoorOpened() {}
+            override fun onDoorLocked() {}
+            override fun onSlendrinaAppear(closeRange: Boolean) {}
+            override fun onJumpscare() {}
+            override fun onGameOver() {
+                gameOverCount++
+            }
+            override fun onVictory() {}
+        }
+        val engine = GameEngine(audioEvents = audioEvents)
+        engine.startNewGame(GameMap.HOUSE, Difficulty.HARD)
+        engine.triggerJumpscareForTest()
+        assertEquals(GamePhase.JUMPSCARE, engine.phase)
+        // Advance jumpscare timer to transition into GAME_OVER
+        repeat(45) { engine.tick(0.05f) }
+        assertEquals(GamePhase.GAME_OVER, engine.phase)
+        assertEquals(1, gameOverCount)
+
+        // Verify HorrorAudioEngine synthesizes Menu piano, adaptive Chase music, and echoing Game Over laugh
+        val audio = com.example.audio.HorrorAudioEngine()
+        val frames = 512
+        val buf = ShortArray(frames * 2)
+
+        fun rmsOfChunks(chunks: Int): Double {
+            var sumSq = 0.0
+            var count = 0
+            repeat(chunks) {
+                audio.renderChunk(buf, frames)
+                for (sample in buf) {
+                    val v = sample / 32767.0
+                    sumSq += v * v
+                    count++
+                }
+            }
+            return kotlin.math.sqrt(sumSq / count.coerceAtLeast(1))
+        }
+
+        // 1. Menu horror piano melody
+        audio.sceneMode = com.example.audio.HorrorAudioEngine.AudioSceneMode.MENU
+        val menuRms = rmsOfChunks(25)
+        assertTrue("Menu horror piano should synthesize audible audio (rms=$menuRms)", menuRms > 0.01)
+
+        // 2. Gameplay suspense -> adaptive chase build-up
+        audio.sceneMode = com.example.audio.HorrorAudioEngine.AudioSceneMode.GAMEPLAY
+        audio.chaseLevel = 0.0f
+        val calmRms = rmsOfChunks(45)
+        audio.chaseLevel = 1.0f
+        // Allow smoothChase ramp and beat buildup over ~2s
+        val chaseRms = rmsOfChunks(90)
+        assertTrue(
+            "Adaptive chase music should intensify from calm ($calmRms) to full chase ($chaseRms)",
+            chaseRms > calmRms * 1.15
+        )
+
+        // 3. Game Over sinister evil laugh + stereo echo tail in SILENT_BED mode
+        audio.sceneMode = com.example.audio.HorrorAudioEngine.AudioSceneMode.SILENT_BED
+        rmsOfChunks(35) // let music bed fade down
+        audio.onGameOver()
+        val laughRms = rmsOfChunks(45) // ~1.04s during laugh syllables
+        assertTrue("Game Over evil laugh should produce audible signal (rms=$laughRms)", laughRms > 0.02)
+
+        // Advance past LAUGH_DURATION_SEC (~2.25s) and verify echo tail still reverberates
+        rmsOfChunks(58) // ~1.34s more (~2.38s total since onGameOver)
+        val echoTailRms = rmsOfChunks(12)
+        assertTrue("Game Over laugh should leave an audible stereo echo tail (rms=$echoTailRms)", echoTailRms > 0.002)
+    }
+
+    @Test
+    fun allDoorsAcrossAllSixMapsAreLogicallyFramedWithClearPassages() {
+        for (map in GameMap.entries) {
+            val level = MapBuilder.build(map, seed = 42L)
+            assertEquals("Map ${map.title} width should be 18", 18, level.width)
+            assertEquals("Map ${map.title} height should be 18", 18, level.height)
+
+            for (door in level.doors) {
+                val left = level.cellAt(door.gx - 1, door.gz)
+                val right = level.cellAt(door.gx + 1, door.gz)
+                val up = level.cellAt(door.gx, door.gz - 1)
+                val down = level.cellAt(door.gx, door.gz + 1)
+
+                fun isPassableFloor(c: com.example.game.CellType): Boolean =
+                    c == com.example.game.CellType.EMPTY || c == com.example.game.CellType.EXIT_PORTAL
+
+                if (door.isHorizontal) {
+                    assertEquals("Door in ${map.title} at (${door.gx},${door.gz}) needs left wall", com.example.game.CellType.WALL, left)
+                    assertEquals("Door in ${map.title} at (${door.gx},${door.gz}) needs right wall", com.example.game.CellType.WALL, right)
+                    assertTrue(
+                        "Horizontal door in ${map.title} at (${door.gx},${door.gz}) needs clear up/down passage (up=$up, down=$down)",
+                        isPassableFloor(up) && isPassableFloor(down)
+                    )
+                } else {
+                    assertEquals("Door in ${map.title} at (${door.gx},${door.gz}) needs top wall", com.example.game.CellType.WALL, up)
+                    assertEquals("Door in ${map.title} at (${door.gx},${door.gz}) needs bottom wall", com.example.game.CellType.WALL, down)
+                    assertTrue(
+                        "Vertical door in ${map.title} at (${door.gx},${door.gz}) needs clear left/right passage (left=$left, right=$right)",
+                        isPassableFloor(left) && isPassableFloor(right)
+                    )
+                }
+            }
+        }
+    }
 }

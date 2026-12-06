@@ -94,9 +94,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onStartSession() {
         headTracker.start()
         gamepadHandler.startListening()
-        if (engine.phase != GamePhase.MENU) {
-            audioEngine.start()
-        }
+        audioEngine.sceneMode = sceneModeFor(engine.phase)
+        audioEngine.start()
     }
 
     fun onStopSession() {
@@ -134,6 +133,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         recordedVictoryForRun = false
         lastBooksCollected = 0
         headTracker.recenter()
+        audioEngine.sceneMode = HorrorAudioEngine.AudioSceneMode.GAMEPLAY
+        audioEngine.chaseLevel = 0f
         audioEngine.start()
         engine.startNewGame(s.selectedMap, s.selectedDifficulty)
         _hud.value = engine.snapshot()
@@ -144,6 +145,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         recordedVictoryForRun = false
         lastBooksCollected = 0
         headTracker.recenter()
+        audioEngine.sceneMode = HorrorAudioEngine.AudioSceneMode.GAMEPLAY
+        audioEngine.chaseLevel = 0f
         audioEngine.start()
         engine.startNewGame(snap.map, snap.difficulty)
         _hud.value = engine.snapshot()
@@ -155,22 +158,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             GamePhase.PAUSED -> engine.resumeGame()
             else -> Unit
         }
+        audioEngine.sceneMode = sceneModeFor(engine.phase)
         _hud.value = engine.snapshot()
     }
 
     fun resumeGame() {
         engine.resumeGame()
+        audioEngine.sceneMode = sceneModeFor(engine.phase)
         _hud.value = engine.snapshot()
     }
 
     fun returnToMenu() {
         engine.returnToMenu()
         engine.previewMapInMenu(settings.value.selectedMap)
+        audioEngine.sceneMode = HorrorAudioEngine.AudioSceneMode.MENU
         audioEngine.tensionLevel = 0f
+        audioEngine.chaseLevel = 0f
         audioEngine.stareLevel = 0f
         audioEngine.slendrinaPan = 0f
-        audioEngine.stop()
+        audioEngine.sewerAmbience = false
+        audioEngine.cemeteryAmbience = false
+        audioEngine.start()
         _hud.value = engine.snapshot()
+    }
+
+    private fun sceneModeFor(phase: GamePhase): HorrorAudioEngine.AudioSceneMode = when (phase) {
+        GamePhase.MENU -> HorrorAudioEngine.AudioSceneMode.MENU
+        GamePhase.PLAYING -> HorrorAudioEngine.AudioSceneMode.GAMEPLAY
+        GamePhase.PAUSED, GamePhase.JUMPSCARE, GamePhase.GAME_OVER, GamePhase.VICTORY ->
+            HorrorAudioEngine.AudioSceneMode.SILENT_BED
     }
 
     fun recenterHeadTracking() {
@@ -205,14 +221,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val currentPhase = engine.phase
+        audioEngine.sceneMode = sceneModeFor(currentPhase)
 
         if (currentPhase == GamePhase.PLAYING) {
             audioEngine.sewerAmbience = engine.level.map == GameMap.SEWER
             audioEngine.cemeteryAmbience = engine.level.map == GameMap.CEMETERY
-            audioEngine.tensionLevel = (engine.booksCollected / 6f).coerceIn(0f, 1f)
+            val bookTension = (engine.booksCollected / 6f).coerceIn(0f, 1f)
+            audioEngine.tensionLevel = bookTension
             audioEngine.stareLevel = engine.stareIntensity
 
-            // Spatialize Slendrina audio relative to the player's 3DoF head orientation
+            // Spatialize Meme-drina audio & drive dynamic chase build-up
             if (engine.slendrinaActive) {
                 val dx = engine.slendrinaX - engine.playerX
                 val dz = engine.slendrinaZ - engine.playerZ
@@ -223,9 +241,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val pan = ((dx * rightX + dz * rightZ) / dist).coerceIn(-1f, 1f)
                 audioEngine.slendrinaPan = pan
                 audioEngine.slendrinaDistance = dist
+
+                val proximityChase = ((11.5f - dist) / 8.5f).coerceIn(0.18f, 1f)
+                val sanityStress = ((100f - engine.sanity) / 100f).coerceIn(0f, 1f)
+                audioEngine.chaseLevel = (
+                    0.22f +
+                        proximityChase * 0.42f +
+                        engine.stareIntensity * 0.36f +
+                        sanityStress * 0.20f
+                    ).coerceIn(0f, 1f)
             } else {
                 audioEngine.slendrinaPan = 0f
                 audioEngine.slendrinaDistance = 10f
+                audioEngine.chaseLevel = (bookTension * 0.22f).coerceIn(0f, 0.25f)
             }
 
             if (engine.booksCollected > lastBooksCollected) {
@@ -233,7 +261,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 gamepadHandler.rumble(65L)
             }
         } else {
+            audioEngine.sewerAmbience = false
+            audioEngine.cemeteryAmbience = false
             audioEngine.tensionLevel = 0f
+            audioEngine.chaseLevel = 0f
             audioEngine.stareLevel = if (currentPhase == GamePhase.JUMPSCARE) 1f else 0f
             audioEngine.slendrinaPan = 0f
         }

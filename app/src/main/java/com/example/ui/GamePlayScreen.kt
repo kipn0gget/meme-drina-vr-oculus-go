@@ -738,14 +738,14 @@ private fun EndGameCard(
                 ) {
                     Image(
                         bitmap = slendrinaPortrait,
-                        contentDescription = "Slendrina Chihuahua nun",
+                        contentDescription = "Meme-drina Chihuahua nun",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
             }
             Text(
-                text = if (victory) "YOU ESCAPED" else "CAUGHT BY SLENDRINA",
+                text = if (victory) "YOU ESCAPED" else "CAUGHT BY MEME-DRINA",
                 style = MaterialTheme.typography.headlineSmall,
                 color = if (victory) SpectralTeal else BloodCrimson,
                 textAlign = TextAlign.Center

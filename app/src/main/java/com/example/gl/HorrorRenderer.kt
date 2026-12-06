@@ -470,6 +470,7 @@ class HorrorRenderer(
         GLES30.glUniform1f(uBumpStrengthLoc, 0.90f)
         GLES30.glUniform1f(uSpecularStrengthLoc, 0.42f)
         GLES30.glUniform1f(uApplyAoLoc, 0.4f)
+        val doorH = minOf(WALL_HEIGHT, level.wallHeight)
         for (door in level.doors) {
             val cellX = door.gx * CELL_SIZE
             val cellZ = door.gz * CELL_SIZE
@@ -477,12 +478,12 @@ class HorrorRenderer(
             if (door.isHorizontal) {
                 Matrix.translateM(modelMatrix, 0, cellX, 0f, cellZ + CELL_SIZE * 0.5f)
                 Matrix.rotateM(modelMatrix, 0, -door.openProgress * 88f, 0f, 1f, 0f)
-                Matrix.scaleM(modelMatrix, 0, CELL_SIZE, WALL_HEIGHT, 0.14f)
+                Matrix.scaleM(modelMatrix, 0, CELL_SIZE, doorH, 0.14f)
             } else {
                 Matrix.translateM(modelMatrix, 0, cellX + CELL_SIZE * 0.5f, 0f, cellZ)
                 Matrix.rotateM(modelMatrix, 0, door.openProgress * 88f, 0f, 1f, 0f)
                 Matrix.rotateM(modelMatrix, 0, -90f, 0f, 1f, 0f)
-                Matrix.scaleM(modelMatrix, 0, CELL_SIZE, WALL_HEIGHT, 0.14f)
+                Matrix.scaleM(modelMatrix, 0, CELL_SIZE, doorH, 0.14f)
             }
             Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
             Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, mvMatrix, 0)
@@ -990,20 +991,24 @@ class HorrorRenderer(
             }
         }
 
-        // Architectural door jambs & lintels so doors sit framed in the corridors
+        // Architectural door jambs, lintels, and wall transoms so doors sit framed flush inside walls
+        val doorH = minOf(WALL_HEIGHT, wallH)
         for (door in level.doors) {
             val x0 = door.gx * CELL_SIZE
             val z0 = door.gz * CELL_SIZE
             val x1 = x0 + CELL_SIZE
             val z1 = z0 + CELL_SIZE
             if (door.isHorizontal) {
-                addBox(props, x0, 0f, z0 + CELL_SIZE * 0.41f, x0 + 0.14f, WALL_HEIGHT, z0 + CELL_SIZE * 0.59f)
-                addBox(props, x1 - 0.14f, 0f, z0 + CELL_SIZE * 0.41f, x1, WALL_HEIGHT, z0 + CELL_SIZE * 0.59f)
-                addBox(props, x0, WALL_HEIGHT - 0.16f, z0 + CELL_SIZE * 0.40f, x1, WALL_HEIGHT, z0 + CELL_SIZE * 0.60f)
+                addBox(props, x0, 0f, z0 + CELL_SIZE * 0.41f, x0 + 0.14f, doorH, z0 + CELL_SIZE * 0.59f)
+                addBox(props, x1 - 0.14f, 0f, z0 + CELL_SIZE * 0.41f, x1, doorH, z0 + CELL_SIZE * 0.59f)
+                addBox(props, x0, doorH - 0.16f, z0 + CELL_SIZE * 0.40f, x1, doorH, z0 + CELL_SIZE * 0.60f)
             } else {
-                addBox(props, x0 + CELL_SIZE * 0.41f, 0f, z0, x0 + CELL_SIZE * 0.59f, WALL_HEIGHT, z0 + 0.14f)
-                addBox(props, x0 + CELL_SIZE * 0.41f, 0f, z1 - 0.14f, x0 + CELL_SIZE * 0.59f, WALL_HEIGHT, z1)
-                addBox(props, x0 + CELL_SIZE * 0.40f, WALL_HEIGHT - 0.16f, z0, x0 + CELL_SIZE * 0.60f, WALL_HEIGHT, z1)
+                addBox(props, x0 + CELL_SIZE * 0.41f, 0f, z0, x0 + CELL_SIZE * 0.59f, doorH, z0 + 0.14f)
+                addBox(props, x0 + CELL_SIZE * 0.41f, 0f, z1 - 0.14f, x0 + CELL_SIZE * 0.59f, doorH, z1)
+                addBox(props, x0 + CELL_SIZE * 0.40f, doorH - 0.16f, z0, x0 + CELL_SIZE * 0.60f, doorH, z1)
+            }
+            if (wallH > doorH + 0.05f) {
+                addBox(walls, x0, doorH, z0, x1, wallH, z1)
             }
         }
 
