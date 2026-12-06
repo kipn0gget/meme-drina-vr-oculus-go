@@ -1,11 +1,16 @@
-Download the APK file:
-Open your browser or file manager and download the .apk file from a trustworthy source (such as the app developer's official site).
-Verification: The .apk file appears in your Downloads folder or browser downloads list.
-Allow installing unknown apps:
-min.Tap the .apk file to start installation. 
-If Android blocks it, tap Settings in the prompt (or go to Settings > Apps > Special app access > Install unknown apps), select the browser or file manager you used, and turn on Allow from this source.
-Verification: Returning to the installer no longer shows the blocked-source warning and displays the app's name and permissions.
-Install and open the app 
-Tap Install, wait for the installation to finish, and then tap Open. 
-Consider turning the Allow from this source toggle back off afterward for extra security.
-Verification: The app launches normally and appears in your app drawer.
+1.Enable Developer Mode:
+Open the Meta Horizon / Oculus app on your phone, select your paired Oculus Go headset, go to More Settings (or headset settings), and turn Developer Mode on.
+Verification: Restarting or checking the headset menu reveals Unknown Sources under your library or app view.
+
+2.Prepare ADB on your computer:
+Download and extract Android SDK Platform-Tools on your PC or Mac, open a terminal or command prompt in that folder, and place your .apk file in an easy-to-reach folder (such as your desktop or the platform-tools folder).
+Verification: Running adb devices in your terminal or command prompt outputs an adb command response without a "command not recognized" error.
+
+3.Connect and authorize the headset:
+Plug your Oculus Go into your computer with a USB data cable, put the headset on, and select Allow on the USB debugging / RSA authorization prompt.
+Verification: Running adb devices again lists your Oculus Go serial ID as device instead of unauthorized.
+
+4.Install and launch the APK:
+Run adb install path\to\your-game.apk (or type adb install  followed by a space and drag the .apk file into the terminal window) and press Enter. 
+Afterward, open Library > Unknown Sources inside the headset and select your app.
+Verification: The terminal prints Success, and the game appears in Unknown Sources and launches in VR.
