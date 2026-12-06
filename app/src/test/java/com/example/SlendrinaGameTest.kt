@@ -48,6 +48,7 @@ class SlendrinaGameTest {
 
     @Test
     fun allThreeMapsBuildWithSixBooksAndSufficientKeys() {
+        assertEquals(6, GameMap.entries.size)
         for (map in GameMap.entries) {
             val level = MapBuilder.build(map, seed = 12345L)
             val books = level.collectibles.count { it.kind == CollectibleKind.BOOK }
@@ -61,6 +62,13 @@ class SlendrinaGameTest {
                 (level.spawnZ / 2.6f).toInt()
             ))
         }
+        val cemetery = MapBuilder.build(GameMap.CEMETERY, 1L)
+        assertTrue(cemetery.outdoors)
+        assertTrue("Cemetery should spawn flying bats", cemetery.bats.size >= 8)
+        assertTrue(MapBuilder.build(GameMap.CHURCH, 1L).wallHeight > 3.5f)
+        val sewer = MapBuilder.build(GameMap.SEWER, 1L)
+        assertTrue(sewer.isWetFloor)
+        assertTrue("Sewer should spawn live rats", sewer.rats.size >= 8)
     }
 
     @Test
@@ -122,6 +130,10 @@ class SlendrinaGameTest {
         composeRule.onNodeWithTag("mode_flat_2d_button").assertDoesNotExist()
         composeRule.onNodeWithTag("vr_controller_laser_dot").assertDoesNotExist()
         composeRule.onNodeWithTag("controller_touchpad_indicator").assertDoesNotExist()
+        composeRule.onNodeWithTag("map_card_cemetery").assertIsDisplayed()
+        composeRule.onNodeWithTag("map_card_church").assertIsDisplayed()
+        composeRule.onNodeWithTag("map_card_sewer").assertIsDisplayed().performClick()
+        assertEquals(GameMap.SEWER, selectedMap)
         composeRule.onNodeWithTag("map_card_yard").performClick()
         assertEquals(GameMap.YARD, selectedMap)
         composeRule.onNodeWithTag("start_game_button").performClick()
@@ -384,7 +396,7 @@ class SlendrinaGameTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val portrait = com.example.gl.ProceduralTextures.loadSlendrinaPortraitBitmap(context)
         assertNotNull("Uploaded Slendrina Chihuahua-nun portrait asset should load", portrait)
-        assertTrue(portrait!!.width > 0 && portrait.height > 0)
+        assertTrue(portrait!!.width in 1..768 && portrait.height in 1..768)
         portrait.recycle()
 
         val spriteFromAsset = com.example.gl.ProceduralTextures.makeSlendrinaSprite(context)
@@ -505,5 +517,78 @@ class SlendrinaGameTest {
         )
         assertTrue(com.example.gl.OculusGoDisplayProfile.FRESNEL_DISTORTION_K1 > 0f)
         assertTrue(com.example.gl.OculusGoDisplayProfile.FRESNEL_CHROMATIC_SHIFT > 0f)
+    }
+
+    @Test
+    fun sewerRatsScurryPanicAndSqueakInSewerMap() {
+        var squeakCount = 0
+        val audioEvents = object : com.example.game.GameAudioEvents {
+            override fun onFootstep() {}
+            override fun onBookCollected(collected: Int, total: Int) {}
+            override fun onKeyCollected() {}
+            override fun onDoorOpened() {}
+            override fun onDoorLocked() {}
+            override fun onSlendrinaAppear(closeRange: Boolean) {}
+            override fun onJumpscare() {}
+            override fun onVictory() {}
+            override fun onRatSqueak(pan: Float, distance: Float) {
+                squeakCount++
+            }
+        }
+        val engine = GameEngine(audioEvents = audioEvents)
+        engine.startNewGame(GameMap.SEWER, Difficulty.MEDIUM)
+        val rats = engine.level.rats
+        assertTrue("Sewer should have live rats", rats.isNotEmpty())
+
+        // Place first rat right in front of the player within flashlight beam to test panic + squeak
+        val targetRat = rats.first()
+        targetRat.x = engine.playerX
+        targetRat.z = engine.playerZ - 2.6f
+        targetRat.squeakCooldown = 0f
+        val startX = targetRat.x
+        val startZ = targetRat.z
+
+        repeat(20) { engine.tick(0.03f) }
+
+        assertTrue("Startled rat should trigger spatial squeak", squeakCount > 0)
+        assertTrue("Startled rat should scurry away", targetRat.x != startX || targetRat.z != startZ)
+        assertTrue("Rat must remain on valid coordinates", !targetRat.x.isNaN() && !targetRat.z.isNaN())
+    }
+
+    @Test
+    fun cemeteryBatsFlyStartleAndChirpInCemeteryMap() {
+        var chirpCount = 0
+        val audioEvents = object : com.example.game.GameAudioEvents {
+            override fun onFootstep() {}
+            override fun onBookCollected(collected: Int, total: Int) {}
+            override fun onKeyCollected() {}
+            override fun onDoorOpened() {}
+            override fun onDoorLocked() {}
+            override fun onSlendrinaAppear(closeRange: Boolean) {}
+            override fun onJumpscare() {}
+            override fun onVictory() {}
+            override fun onBatChirp(pan: Float, distance: Float) {
+                chirpCount++
+            }
+        }
+        val engine = GameEngine(audioEvents = audioEvents)
+        engine.startNewGame(GameMap.CEMETERY, Difficulty.MEDIUM)
+        val bats = engine.level.bats
+        assertTrue("Cemetery should have flying bats", bats.isNotEmpty())
+
+        val targetBat = bats.first()
+        targetBat.x = engine.playerX
+        targetBat.z = engine.playerZ - 3.2f
+        targetBat.chirpCooldown = 0f
+        val startX = targetBat.x
+        val startZ = targetBat.z
+        val startFlap = targetBat.flapPhase
+
+        repeat(20) { engine.tick(0.03f) }
+
+        assertTrue("Startled bat should emit spatial chirp", chirpCount > 0)
+        assertTrue("Bat should flap wings continuously", targetBat.flapPhase > startFlap + 5f)
+        assertTrue("Bat should fly across cemetery airspace", targetBat.x != startX || targetBat.z != startZ)
+        assertTrue("Bat coordinates must stay finite", !targetBat.x.isNaN() && !targetBat.y.isNaN() && !targetBat.z.isNaN())
     }
 }

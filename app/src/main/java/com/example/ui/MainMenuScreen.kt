@@ -105,6 +105,7 @@ import kotlin.math.roundToInt
 private val MENU_GRID = listOf(
     listOf("hz", "recenter", "audio"),
     listOf("map_house", "map_yard", "map_hotel"),
+    listOf("map_cemetery", "map_church", "map_sewer"),
     listOf("diff_easy", "diff_medium", "diff_hard", "gyro"),
     listOf("start")
 )
@@ -154,6 +155,9 @@ fun MainMenuScreen(
             "map_house" -> onSelectMap(GameMap.HOUSE)
             "map_yard" -> onSelectMap(GameMap.YARD)
             "map_hotel" -> onSelectMap(GameMap.HOTEL)
+            "map_cemetery" -> onSelectMap(GameMap.CEMETERY)
+            "map_church" -> onSelectMap(GameMap.CHURCH)
+            "map_sewer" -> onSelectMap(GameMap.SEWER)
             "diff_easy" -> onSelectDifficulty(Difficulty.EASY)
             "diff_medium" -> onSelectDifficulty(Difficulty.MEDIUM)
             "diff_hard" -> onSelectDifficulty(Difficulty.HARD)
@@ -164,7 +168,7 @@ fun MainMenuScreen(
 
     fun moveFocus(action: MenuNavAction) {
         var rowIdx = MENU_GRID.indexOfFirst { it.contains(focusedItemKey) }
-        if (rowIdx < 0) rowIdx = 3
+        if (rowIdx < 0) rowIdx = MENU_GRID.lastIndex
         var colIdx = MENU_GRID[rowIdx].indexOf(focusedItemKey).coerceAtLeast(0)
 
         when (action) {
@@ -422,14 +426,14 @@ private fun VrEyeMenuViewport(
         contentAlignment = Alignment.Center
     ) {
         val isWideVrEye = maxWidth >= 240.dp
-        val panelScale = if (isWideVrEye) 0.56f else 0.68f
+        val panelScale = if (isWideVrEye) 0.64f else 0.72f
         val panelWidthModifier = if (isWideVrEye) {
-            Modifier.widthIn(max = 236.dp).fillMaxWidth(0.58f)
+            Modifier.widthIn(max = 360.dp).fillMaxWidth(0.84f)
         } else {
-            Modifier.fillMaxWidth(0.92f)
+            Modifier.fillMaxWidth(0.96f)
         }
 
-        // Smaller-scale floating 3D-tracked stereoscopic VR menu window
+        // Wider centered floating 3D-tracked stereoscopic VR menu window
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = CryptSurface.copy(alpha = 0.80f),
@@ -451,7 +455,7 @@ private fun VrEyeMenuViewport(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 // Header Row (Portrait + Title + VR Badge) & VR Optics / Audio Row
@@ -626,24 +630,31 @@ private fun VrEyeMenuViewport(
                     }
                 }
 
-                // Three Haunted Maps
-                Row(
+                // Six Haunted Maps (2 x 3 compact VR grid)
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    GameMap.entries.forEach { map ->
-                        val record = records.byMap[map]
-                        VrMapCard(
-                            map = map,
-                            selected = settings.selectedMap == map,
-                            focused = focusedItemKey == "map_${map.id}",
-                            bestTimeSeconds = record?.bestTimeSeconds,
-                            onClick = { onSelectMap(map) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .vrControl("map_${map.id}")
-                                .eyeTestTag("map_card_${map.id}")
-                        )
+                    GameMap.entries.chunked(3).forEach { rowMaps ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            rowMaps.forEach { map ->
+                                val record = records.byMap[map]
+                                VrMapCard(
+                                    map = map,
+                                    selected = settings.selectedMap == map,
+                                    focused = focusedItemKey == "map_${map.id}",
+                                    bestTimeSeconds = record?.bestTimeSeconds,
+                                    onClick = { onSelectMap(map) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .vrControl("map_${map.id}")
+                                        .eyeTestTag("map_card_${map.id}")
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -857,7 +868,7 @@ private fun VrMapCard(
             }
         ),
         modifier = modifier
-            .height(66.dp)
+            .height(50.dp)
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -873,7 +884,7 @@ private fun VrMapCard(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.12f),
+                                Color.Black.copy(alpha = 0.14f),
                                 ObsidianVoid.copy(alpha = 0.94f)
                             )
                         )
@@ -887,22 +898,22 @@ private fun VrMapCard(
                     tint = BloodCrimson,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(14.dp)
+                        .padding(3.dp)
+                        .size(12.dp)
                 )
             }
 
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 Text(
                     text = map.title.uppercase(),
                     fontFamily = CinzelFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.5.sp,
+                    fontSize = 9.sp,
                     color = ParchmentAsh,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -910,7 +921,7 @@ private fun VrMapCard(
                 Text(
                     text = if (bestTimeSeconds != null) "Best ${formatClock(bestTimeSeconds)}" else "${map.targetBooks} Books",
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                     color = if (bestTimeSeconds != null) SpectralTeal else TarnishedBrass,
                     maxLines = 1
                 )

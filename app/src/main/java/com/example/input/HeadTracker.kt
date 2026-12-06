@@ -133,29 +133,42 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         val sm = sensorManager ?: return
         val rv = rotationVectorSensor
         if (rv != null) {
-            sm.registerListener(this, rv, SensorManager.SENSOR_DELAY_FASTEST)
+            registerSensorSafe(sm, rv, SensorManager.SENSOR_DELAY_FASTEST)
             // Also subscribe to gyro if present for zero-lag angular velocity prediction
-            gyroSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
+            gyroSensor?.let { registerSensorSafe(sm, it, SensorManager.SENSOR_DELAY_FASTEST) }
             return
         }
 
         if (gyroSensor != null && accelSensor != null && magSensor != null) {
-            sm.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_FASTEST)
-            sm.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_GAME)
-            sm.registerListener(this, magSensor, SensorManager.SENSOR_DELAY_GAME)
+            registerSensorSafe(sm, gyroSensor, SensorManager.SENSOR_DELAY_FASTEST)
+            registerSensorSafe(sm, accelSensor, SensorManager.SENSOR_DELAY_GAME)
+            registerSensorSafe(sm, magSensor, SensorManager.SENSOR_DELAY_GAME)
             return
         }
 
         val grv = gameRotationVectorSensor
         if (grv != null) {
-            sm.registerListener(this, grv, SensorManager.SENSOR_DELAY_FASTEST)
-            gyroSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
+            registerSensorSafe(sm, grv, SensorManager.SENSOR_DELAY_FASTEST)
+            gyroSensor?.let { registerSensorSafe(sm, it, SensorManager.SENSOR_DELAY_FASTEST) }
             return
         }
 
-        gyroSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
-        accelSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
-        magSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        gyroSensor?.let { registerSensorSafe(sm, it, SensorManager.SENSOR_DELAY_FASTEST) }
+        accelSensor?.let { registerSensorSafe(sm, it, SensorManager.SENSOR_DELAY_GAME) }
+        magSensor?.let { registerSensorSafe(sm, it, SensorManager.SENSOR_DELAY_GAME) }
+    }
+
+    private fun registerSensorSafe(sm: SensorManager, sensor: Sensor, desiredDelay: Int) {
+        try {
+            sm.registerListener(this, sensor, desiredDelay)
+        } catch (_: Throwable) {
+            if (desiredDelay != SensorManager.SENSOR_DELAY_GAME) {
+                try {
+                    sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+                } catch (_: Throwable) {
+                }
+            }
+        }
     }
 
     fun stop() {
@@ -179,12 +192,17 @@ class HeadTracker(private val context: Context) : SensorEventListener {
             return
         }
 
-        when (event.sensor.type) {
-            Sensor.TYPE_ROTATION_VECTOR,
-            Sensor.TYPE_GAME_ROTATION_VECTOR -> {
-                SensorManager.getRotationMatrixFromVector(rawMatrix, event.values)
-                updateOrientationFromDeviceWorldMatrix(rawMatrix, event.timestamp)
-            }
+        try {
+            when (event.sensor.type) {
+                Sensor.TYPE_ROTATION_VECTOR,
+                Sensor.TYPE_GAME_ROTATION_VECTOR -> {
+                    val vals = event.values
+                    if (vals.size < 3 || !vals[0].isFinite() || !vals[1].isFinite() || !vals[2].isFinite()) {
+                        return
+                    }
+                    SensorManager.getRotationMatrixFromVector(rawMatrix, vals)
+                    updateOrientationFromDeviceWorldMatrix(rawMatrix, event.timestamp)
+                }
             Sensor.TYPE_ACCELEROMETER -> {
                 val alpha = if (hasAccelSample) 0.25f else 1.0f
                 accelSample[0] = accelSample[0] + alpha * (event.values[0] - accelSample[0])
@@ -222,14 +240,16 @@ class HeadTracker(private val context: Context) : SensorEventListener {
                 }
                 val dt = ((event.timestamp - lastGyroTimestampNs) * 1e-9f).coerceIn(0f, 0.1f)
                 lastGyroTimestampNs = event.timestamp
-                stepComplementaryFusion(
-                    gx = event.values[0],
-                    gy = event.values[1],
-                    gz = event.values[2],
-                    dt = dt
-                )
-                updateOrientationFromDeviceWorldMatrix(fusedMatrix, event.timestamp)
+                    stepComplementaryFusion(
+                        gx = event.values[0],
+                        gy = event.values[1],
+                        gz = event.values[2],
+                        dt = dt
+                    )
+                    updateOrientationFromDeviceWorldMatrix(fusedMatrix, event.timestamp)
+                }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -365,9 +385,9 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         val predictedYaw = wrapAngleRad(worldYaw - referenceYawRad + yawVelocity * lead)
         val predictedPitch = -(worldPitch + pitchVelocity * lead)
 
-        yawOffsetRad = predictedYaw * sensitivity
-        pitchOffsetRad = (predictedPitch * sensitivity).coerceIn(-1.25f, 1.25f)
-        rollRad = (-worldRoll * 0.65f).coerceIn(-0.45f, 0.45f)
+        yawOffsetRad = (predictedYaw * sensitivity).takeIf { it.isFinite() } ?: 0f
+        pitchOffsetRad = ((predictedPitch * sensitivity).takeIf { it.isFinite() } ?: 0f).coerceIn(-1.25f, 1.25f)
+        rollRad = ((-worldRoll * 0.65f).takeIf { it.isFinite() } ?: 0f).coerceIn(-0.45f, 0.45f)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

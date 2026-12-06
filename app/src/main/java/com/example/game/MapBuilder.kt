@@ -48,6 +48,37 @@ data class PropEntity(
     val style: Int
 )
 
+data class RatEntity(
+    val id: Int,
+    var x: Float,
+    var z: Float,
+    var yawRad: Float,
+    var baseSpeed: Float,
+    var speed: Float,
+    var runPhase: Float,
+    var panicTimer: Float = 0f,
+    var squeakCooldown: Float = 0f,
+    val scale: Float = 1f
+)
+
+data class BatEntity(
+    val id: Int,
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var yawRad: Float,
+    var baseSpeed: Float,
+    var speed: Float,
+    var flapPhase: Float,
+    val orbitCenterX: Float,
+    val orbitCenterZ: Float,
+    val orbitRadius: Float,
+    val baseHeight: Float,
+    var swoopTimer: Float = 0f,
+    var chirpCooldown: Float = 0f,
+    val scale: Float = 1f
+)
+
 class LevelData(
     val map: GameMap,
     val width: Int,
@@ -56,11 +87,15 @@ class LevelData(
     val doors: MutableList<DoorEntity>,
     val collectibles: MutableList<CollectibleEntity>,
     val props: List<PropEntity>,
+    val rats: MutableList<RatEntity>,
+    val bats: MutableList<BatEntity>,
     val spawnX: Float,
     val spawnZ: Float,
     val exitX: Float,
     val exitZ: Float,
-    val outdoors: Boolean
+    val outdoors: Boolean,
+    val isWetFloor: Boolean,
+    val wallHeight: Float
 ) {
     fun cellAt(gx: Int, gz: Int): CellType {
         if (gx < 0 || gz < 0 || gx >= width || gz >= height) return CellType.WALL
@@ -162,11 +197,77 @@ object MapBuilder {
         "##################"
     )
 
+    private val CEMETERY_LAYOUT = listOf(
+        "##################",
+        "#B..#...B#..P...B#",
+        "#...D....L.......#",
+        "#P..#....#..####.#",
+        "##D###..##..#B.P.#",
+        "#......P....D....#",
+        "#..P.....P..#..K.#",
+        "#...........####.#",
+        "###L###..###.....#",
+        "#B....#..#K#..P..#",
+        "#..P..#..#.#.....#",
+        "#.....D..D.#..####",
+        "###.###..###..#B.#",
+        "#.....P.......L..#",
+        "#B..P....P....#..#",
+        "#..K..........#B.#",
+        "#......S......#..#",
+        "##################"
+    )
+
+    private val CHURCH_LAYOUT = listOf(
+        "##################",
+        "#B..#..B..B..#..B#",
+        "#...D........D...#",
+        "#P..#..P..P..#..P#",
+        "##L##........##L##",
+        "#...#..P..P..#...#",
+        "#B.P#........#P.B#",
+        "#...D........D...#",
+        "##D###..##..###D##",
+        "#...K#......#K...#",
+        "#.P..#..PP..#..P.#",
+        "#....D......D....#",
+        "##L###..##..###D##",
+        "#B...#......#...B#",
+        "#..P.#.P..P.#.P..#",
+        "#....#.K..K.#....#",
+        "#.......S........#",
+        "##################"
+    )
+
+    private val SEWER_LAYOUT = listOf(
+        "##################",
+        "#B.....#B..#....B#",
+        "#..##..D...D..#..#",
+        "#..#K..#...#..#P.#",
+        "##D#####L###D##.##",
+        "#......P.........#",
+        "#..####...#####..#",
+        "#..#B.#...#B..#..#",
+        "#..#..D...D...#..#",
+        "#..#P.#...#..P#..#",
+        "#..####...#####..#",
+        "#...K.........K..#",
+        "##D###.###.###L###",
+        "#..#...#.#...#...#",
+        "#B.#.P.D.D.P.#..B#",
+        "#..#.........#...#",
+        "#.......S........#",
+        "##################"
+    )
+
     fun build(map: GameMap, seed: Long = System.currentTimeMillis()): LevelData {
         val raw = when (map) {
             GameMap.HOUSE -> HOUSE_LAYOUT
             GameMap.YARD -> YARD_LAYOUT
             GameMap.HOTEL -> HOTEL_LAYOUT
+            GameMap.CEMETERY -> CEMETERY_LAYOUT
+            GameMap.CHURCH -> CHURCH_LAYOUT
+            GameMap.SEWER -> SEWER_LAYOUT
         }
         val height = raw.size
         val width = raw[0].length
@@ -290,6 +391,74 @@ object MapBuilder {
         val spawnWorldX = (spawnGx + 0.5f) * CELL_SIZE
         val spawnWorldZ = (spawnGz + 0.5f) * CELL_SIZE
 
+        val rats = mutableListOf<RatEntity>()
+        if (map == GameMap.SEWER) {
+            val ratSpots = allReachable.filter { (gx, gz) ->
+                grid[gz][gx] == CellType.EMPTY &&
+                    (abs(gx - spawnGx) + abs(gz - spawnGz)) >= 2
+            }.shuffled(rng)
+            val ratCount = ratSpots.size.coerceAtMost(16)
+            for (i in 0 until ratCount) {
+                val (gx, gz) = ratSpots[i]
+                val baseSpeed = 0.85f + rng.nextFloat() * 0.55f
+                rats.add(
+                    RatEntity(
+                        id = i + 1,
+                        x = (gx + 0.35f + rng.nextFloat() * 0.30f) * CELL_SIZE,
+                        z = (gz + 0.35f + rng.nextFloat() * 0.30f) * CELL_SIZE,
+                        yawRad = rng.nextFloat() * 6.283f,
+                        baseSpeed = baseSpeed,
+                        speed = baseSpeed,
+                        runPhase = rng.nextFloat() * 6.283f,
+                        squeakCooldown = 1.0f + rng.nextFloat() * 4.0f,
+                        scale = 0.86f + rng.nextFloat() * 0.34f
+                    )
+                )
+            }
+        }
+
+        val bats = mutableListOf<BatEntity>()
+        if (map == GameMap.CEMETERY) {
+            val batSpots = allReachable.filter { (gx, gz) ->
+                (abs(gx - spawnGx) + abs(gz - spawnGz)) >= 2
+            }.shuffled(rng)
+            val batCount = batSpots.size.coerceAtMost(15)
+            for (i in 0 until batCount) {
+                val (gx, gz) = batSpots[i]
+                val cx = (gx + 0.5f) * CELL_SIZE
+                val cz = (gz + 0.5f) * CELL_SIZE
+                val baseSpeed = 2.0f + rng.nextFloat() * 1.15f
+                val baseH = 2.25f + rng.nextFloat() * 1.65f
+                val angle = rng.nextFloat() * 6.283f
+                val rad = 1.6f + rng.nextFloat() * 2.4f
+                bats.add(
+                    BatEntity(
+                        id = i + 1,
+                        x = cx + kotlin.math.cos(angle) * rad * 0.5f,
+                        y = baseH,
+                        z = cz + kotlin.math.sin(angle) * rad * 0.5f,
+                        yawRad = angle + 1.57f,
+                        baseSpeed = baseSpeed,
+                        speed = baseSpeed,
+                        flapPhase = rng.nextFloat() * 6.283f,
+                        orbitCenterX = cx,
+                        orbitCenterZ = cz,
+                        orbitRadius = rad,
+                        baseHeight = baseH,
+                        chirpCooldown = 0.8f + rng.nextFloat() * 4.2f,
+                        scale = 0.85f + rng.nextFloat() * 0.40f
+                    )
+                )
+            }
+        }
+
+        val isOutdoors = map == GameMap.YARD || map == GameMap.CEMETERY
+        val mapWallHeight = when {
+            isOutdoors -> 2.5f
+            map == GameMap.CHURCH -> 3.85f
+            else -> WALL_HEIGHT
+        }
+
         return LevelData(
             map = map,
             width = width,
@@ -298,11 +467,15 @@ object MapBuilder {
             doors = doors,
             collectibles = collectibles,
             props = props,
+            rats = rats,
+            bats = bats,
             spawnX = spawnWorldX,
             spawnZ = spawnWorldZ,
             exitX = spawnWorldX,
             exitZ = spawnWorldZ,
-            outdoors = map == GameMap.YARD
+            outdoors = isOutdoors,
+            isWetFloor = map == GameMap.SEWER,
+            wallHeight = mapWallHeight
         )
     }
 

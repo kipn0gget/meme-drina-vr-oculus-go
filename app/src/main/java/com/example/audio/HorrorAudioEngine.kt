@@ -23,6 +23,8 @@ class HorrorAudioEngine : GameAudioEvents {
     @Volatile var stareLevel: Float = 0f   // 0..1
     @Volatile var slendrinaPan: Float = 0f // -1 (left ear) .. +1 (right ear)
     @Volatile var slendrinaDistance: Float = 8f
+    @Volatile var sewerAmbience: Boolean = false
+    @Volatile var cemeteryAmbience: Boolean = false
 
     private var audioThread: Thread? = null
     private var audioTrack: AudioTrack? = null
@@ -37,6 +39,12 @@ class HorrorAudioEngine : GameAudioEvents {
     private var whisperEnv = 0f
     private var jumpscareEnv = 0f
     private var victoryEnv = 0f
+    private var ratSqueakEnv = 0f
+    private var ratSqueakFreq = 3400f
+    private var ratSqueakPan = 0f
+    private var batChirpEnv = 0f
+    private var batChirpFreq = 5200f
+    private var batChirpPan = 0f
 
     fun start() {
         if (audioThread != null) return
@@ -76,6 +84,10 @@ class HorrorAudioEngine : GameAudioEvents {
                 var t = 0.0
                 var heartbeatTimer = 0.0
                 var heartbeatPulse = 0.0
+                var dripTimer = 0.8
+                var dripEnv = 0.0
+                var dripFreq = 920.0
+                var dripPan = 0.0
                 val dt = 1.0 / sampleRate
 
                 while (playing) {
@@ -123,9 +135,42 @@ class HorrorAudioEngine : GameAudioEvents {
                         val white = (rng.nextFloat() * 2f - 1f)
                         val staticNoise = white * stare * 0.28
 
-                        // 4. Center SFX + Spatialized Slendrina Snarls
+                        // 3b. Sewer echoing water drips
+                        var dripL = 0.0
+                        var dripR = 0.0
+                        if (sewerAmbience) {
+                            dripTimer -= dt
+                            if (dripTimer <= 0.0) {
+                                dripTimer = 0.75 + rng.nextDouble() * 1.9
+                                dripEnv = 0.85
+                                dripFreq = 760.0 + rng.nextDouble() * 520.0
+                                dripPan = rng.nextDouble() * 1.6 - 0.8
+                            }
+                            if (dripEnv > 0.004) {
+                                val pitchSlide = dripFreq + (1.0 - dripEnv) * 340.0
+                                val dripSample = sin(2.0 * PI * pitchSlide * t) * dripEnv * 0.085
+                                dripL = dripSample * (0.5 - dripPan * 0.4)
+                                dripR = dripSample * (0.5 + dripPan * 0.4)
+                                dripEnv *= 0.9965
+                            }
+                        } else {
+                            dripEnv = 0.0
+                        }
+
+                        // 3c. Cemetery chill night wind gust
+                        var windSample = 0.0
+                        if (cemeteryAmbience) {
+                            val gust = 0.5 + 0.5 * sin(t * 0.42) * cos(t * 0.19)
+                            windSample = white * 0.032 * gust + sin(2.0 * PI * 145.0 * t + sin(t * 2.1) * 1.4) * 0.015 * gust
+                        }
+
+                        // 4. Center SFX + Spatialized Slendrina Snarls + Spatialized Rat & Bat Cues
                         var centerSfx = 0.0
                         var slendrinaSfx = 0.0
+                        var ratSfx = 0.0
+                        var rPan = 0f
+                        var batSfx = 0.0
+                        var bPan = 0f
                         synchronized(sfxLock) {
                             if (footstepEnv > 0.005f) {
                                 centerSfx += (white * 0.4f + sin(2.0 * PI * 95.0 * t) * 0.6) * footstepEnv * 0.25
@@ -154,6 +199,22 @@ class HorrorAudioEngine : GameAudioEvents {
                                     whisperEnv * 0.36 * distAtten
                                 whisperEnv *= 0.9991f
                             }
+                            if (ratSqueakEnv > 0.005f) {
+                                val modFreq = ratSqueakFreq + 650.0 * sin(t * 48.0)
+                                val chirp = sin(2.0 * PI * modFreq * t) + 0.4 * sin(2.0 * PI * (modFreq * 1.5) * t)
+                                ratSfx += (chirp * 0.72 + white * 0.18) * ratSqueakEnv * 0.22
+                                rPan = ratSqueakPan
+                                ratSqueakEnv *= 0.9978f
+                            }
+                            if (batChirpEnv > 0.005f) {
+                                // Downward ultrasonic FM sweep + rhythmic leathery wing flutter
+                                val chirpGate = if ((t * 16.0) % 1.0 < 0.45) 1.0 else 0.22
+                                val sweepFreq = batChirpFreq - (1.0 - batChirpEnv) * 1450.0 + 420.0 * sin(t * 72.0)
+                                val wingWhoosh = white * (0.5 + 0.5 * sin(t * 58.0)) * 0.45
+                                batSfx += (sin(2.0 * PI * sweepFreq * t) * chirpGate * 0.65 + wingWhoosh) * batChirpEnv * 0.19
+                                bPan = batChirpPan
+                                batChirpEnv *= 0.9980f
+                            }
                             if (jumpscareEnv > 0.005f) {
                                 val snarl = sin(2.0 * PI * 86.0 * t) * 0.45
                                 val screech = sin(2.0 * PI * (420.0 + 280.0 * sin(t * 45.0)) * t) +
@@ -170,9 +231,18 @@ class HorrorAudioEngine : GameAudioEvents {
                             }
                         }
 
-                        val left = (droneL + beat + staticNoise + centerSfx + slendrinaSfx * gainL * 1.35)
+                        val ratAngle = (rPan * 0.5f + 0.5f) * (PI * 0.5)
+                        val ratGainL = cos(ratAngle)
+                        val ratGainR = sin(ratAngle)
+                        val batAngle = (bPan * 0.5f + 0.5f) * (PI * 0.5)
+                        val batGainL = cos(batAngle)
+                        val batGainR = sin(batAngle)
+
+                        val left = (droneL + beat + staticNoise + dripL + windSample + centerSfx +
+                            slendrinaSfx * gainL * 1.35 + ratSfx * ratGainL * 1.25 + batSfx * batGainL * 1.25)
                             .coerceIn(-0.95, 0.95)
-                        val right = (droneR + beat + staticNoise + centerSfx + slendrinaSfx * gainR * 1.35)
+                        val right = (droneR + beat + staticNoise + dripR + windSample + centerSfx +
+                            slendrinaSfx * gainR * 1.35 + ratSfx * ratGainR * 1.25 + batSfx * batGainR * 1.25)
                             .coerceIn(-0.95, 0.95)
                         chunk[f * 2] = (left * 32767.0).toInt().toShort()
                         chunk[f * 2 + 1] = (right * 32767.0).toInt().toShort()
@@ -228,5 +298,23 @@ class HorrorAudioEngine : GameAudioEvents {
 
     override fun onVictory() {
         synchronized(sfxLock) { victoryEnv = 1.0f }
+    }
+
+    override fun onRatSqueak(pan: Float, distance: Float) {
+        val atten = (1.0f / (1.0f + distance * 0.22f)).coerceIn(0.18f, 1.0f)
+        synchronized(sfxLock) {
+            ratSqueakPan = pan.coerceIn(-1f, 1f)
+            ratSqueakFreq = 3100f + ((distance * 317f) % 1200f)
+            ratSqueakEnv = atten
+        }
+    }
+
+    override fun onBatChirp(pan: Float, distance: Float) {
+        val atten = (1.0f / (1.0f + distance * 0.19f)).coerceIn(0.18f, 1.0f)
+        synchronized(sfxLock) {
+            batChirpPan = pan.coerceIn(-1f, 1f)
+            batChirpFreq = 4600f + ((distance * 431f) % 1400f)
+            batChirpEnv = atten
+        }
     }
 }

@@ -24,25 +24,37 @@ data class TextureSet(
     val wallHouse: Int,
     val wallYard: Int,
     val wallHotel: Int,
+    val wallCemetery: Int,
+    val wallChurch: Int,
+    val wallSewer: Int,
     val floorHouse: Int,
     val floorYard: Int,
     val floorHotel: Int,
+    val floorCemetery: Int,
+    val floorChurch: Int,
+    val floorSewer: Int,
     val ceilingIndoors: Int,
+    val ceilingChurch: Int,
+    val ceilingSewer: Int,
     val ceilingSky: Int,
     val door: Int,
     val doorLocked: Int,
     val prop: Int,
+    val propWood: Int,
+    val propRust: Int,
     val book: Int,
     val key: Int,
     val slendrina: Int,
-    val exitPortal: Int
+    val exitPortal: Int,
+    val rat: Int,
+    val batWing: Int
 ) {
     fun allIds(): IntArray = intArrayOf(
-        wallHouse, wallYard, wallHotel,
-        floorHouse, floorYard, floorHotel,
-        ceilingIndoors, ceilingSky,
-        door, doorLocked, prop,
-        book, key, slendrina, exitPortal
+        wallHouse, wallYard, wallHotel, wallCemetery, wallChurch, wallSewer,
+        floorHouse, floorYard, floorHotel, floorCemetery, floorChurch, floorSewer,
+        ceilingIndoors, ceilingChurch, ceilingSewer, ceilingSky,
+        door, doorLocked, prop, propWood, propRust,
+        book, key, slendrina, exitPortal, rat, batWing
     )
 }
 
@@ -50,11 +62,26 @@ object ProceduralTextures {
 
     const val SLENDRINA_ASSET_PATH = "assets/aistudio/Gemini_Generated_Image_vipyruvipyruvipy_de71a99a.jpeg"
 
-    fun loadSlendrinaPortraitBitmap(context: Context?): Bitmap? {
+    fun loadSlendrinaPortraitBitmap(context: Context?, maxDimPx: Int = 384): Bitmap? {
         if (context == null) return null
         return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.assets.open(SLENDRINA_ASSET_PATH).use { stream ->
-                BitmapFactory.decodeStream(stream)
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            var sampleSize = 1
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            if (longest > maxDimPx && maxDimPx > 0) {
+                while ((longest / (sampleSize * 2)) >= maxDimPx) {
+                    sampleSize *= 2
+                }
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.assets.open(SLENDRINA_ASSET_PATH).use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
             }
         } catch (_: Throwable) {
             null
@@ -82,18 +109,30 @@ object ProceduralTextures {
                 repeat = true,
                 useMipmap = true
             ),
+            wallCemetery = uploadBitmap(makeCemeteryWall(), repeat = true, useMipmap = true),
+            wallChurch = uploadBitmap(makeChurchWall(), repeat = true, useMipmap = true),
+            wallSewer = uploadBitmap(makeSewerWall(), repeat = true, useMipmap = true),
             floorHouse = uploadBitmap(makeWoodPlanks(Color.rgb(62, 41, 27), Color.rgb(28, 17, 11)), repeat = true, useMipmap = true),
             floorYard = uploadBitmap(makeGroundYard(), repeat = true, useMipmap = true),
             floorHotel = uploadBitmap(makeHotelCarpet(), repeat = true, useMipmap = true),
+            floorCemetery = uploadBitmap(makeCemeteryGround(), repeat = true, useMipmap = true),
+            floorChurch = uploadBitmap(makeChurchFlagstones(), repeat = true, useMipmap = true),
+            floorSewer = uploadBitmap(makeSewerFloor(), repeat = true, useMipmap = true),
             ceilingIndoors = uploadBitmap(makePlasterCeiling(), repeat = true, useMipmap = true),
+            ceilingChurch = uploadBitmap(makeChurchVaultCeiling(), repeat = true, useMipmap = true),
+            ceilingSewer = uploadBitmap(makeSewerCeiling(), repeat = true, useMipmap = true),
             ceilingSky = uploadBitmap(makeNightSky(), repeat = true, useMipmap = true),
             door = uploadBitmap(makeDoor(locked = false), repeat = false, useMipmap = true),
             doorLocked = uploadBitmap(makeDoor(locked = true), repeat = false, useMipmap = true),
             prop = uploadBitmap(makePropStone(), repeat = true, useMipmap = true),
+            propWood = uploadBitmap(makeDarkOakProp(), repeat = true, useMipmap = true),
+            propRust = uploadBitmap(makeRustedIronProp(), repeat = true, useMipmap = true),
             book = uploadBitmap(makeOccultBook(), repeat = false, useMipmap = true),
             key = uploadBitmap(makeBrassKey(), repeat = false, useMipmap = true),
             slendrina = uploadBitmap(makeSlendrinaSprite(context), repeat = false, useMipmap = false),
-            exitPortal = uploadBitmap(makeExitSeal(), repeat = false, useMipmap = true)
+            exitPortal = uploadBitmap(makeExitSeal(), repeat = false, useMipmap = true),
+            rat = uploadBitmap(makeRatFurTexture(), repeat = false, useMipmap = true),
+            batWing = uploadBitmap(makeBatWingTexture(), repeat = false, useMipmap = true)
         )
     }
 
@@ -720,6 +759,383 @@ object ProceduralTextures {
             val y2 = (256.0 + sin(a) * 174.0).toFloat()
             c.drawLine(x1, y1, x2, y2, rune)
         }
+        return bmp
+    }
+
+    private fun makeCemeteryWall(): Bitmap {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(20, 24, 28))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = Random(404)
+
+        // Lower weathered granite wall base
+        for (row in 4 until 8) {
+            val y = row * 64f
+            val offset = if (row % 2 == 0) 0f else 64f
+            for (col in -1 until 5) {
+                val x = col * 128f + offset
+                val shade = rng.nextInt(42, 74)
+                p.shader = LinearGradient(
+                    x, y + 4f, x, y + 60f,
+                    Color.rgb(shade + 10, shade + 12, shade + 18),
+                    Color.rgb(shade - 10, shade - 8, shade - 4),
+                    Shader.TileMode.CLAMP
+                )
+                c.drawRoundRect(x + 4f, y + 4f, x + 124f, y + 60f, 6f, 6f, p)
+                p.shader = null
+            }
+        }
+
+        // Upper gothic wrought-iron railing against night mist
+        p.color = Color.rgb(12, 16, 22)
+        c.drawRect(0f, 0f, size.toFloat(), 256f, p)
+        val iron = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(34, 38, 44)
+            strokeWidth = 10f
+        }
+        c.drawLine(0f, 44f, size.toFloat(), 44f, iron)
+        c.drawLine(0f, 226f, size.toFloat(), 226f, iron)
+        for (x in 24 until size step 48) {
+            c.drawLine(x.toFloat(), 14f, x.toFloat(), 252f, iron)
+            // Spearhead finial tip
+            val tip = Path().apply {
+                moveTo(x.toFloat(), 2f)
+                lineTo((x - 10).toFloat(), 24f)
+                lineTo((x + 10).toFloat(), 24f)
+                close()
+            }
+            c.drawPath(tip, iron)
+        }
+        // Lichen & moss patches along granite
+        for (i in 0 until 65) {
+            p.color = Color.argb(rng.nextInt(35, 85), 42, 72, 48)
+            c.drawCircle(rng.nextFloat() * size, 240f + rng.nextFloat() * 270f, rng.nextFloat() * 18f + 5f, p)
+        }
+        return bmp
+    }
+
+    private fun makeCemeteryGround(): Bitmap {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(22, 26, 24))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = Random(616)
+        for (i in 0 until 420) {
+            val shade = rng.nextInt(20, 48)
+            p.color = Color.argb(135, shade - 4, shade + 4, shade - 6)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 15f + 4f, p)
+        }
+        // Cracked wet slate cobblestones & dead autumn leaves
+        for (i in 0 until 32) {
+            val cx = rng.nextFloat() * size
+            val cy = rng.nextFloat() * size
+            p.color = Color.rgb(52, 56, 60)
+            c.drawRoundRect(cx, cy, cx + rng.nextFloat() * 44f + 22f, cy + rng.nextFloat() * 28f + 18f, 6f, 6f, p)
+        }
+        for (i in 0 until 45) {
+            p.color = Color.argb(120, rng.nextInt(65, 95), rng.nextInt(42, 60), 22)
+            c.drawOval(
+                RectF(rng.nextFloat() * size, rng.nextFloat() * size, 0f, 0f).apply {
+                    right = left + 9f; bottom = top + 5f
+                },
+                p
+            )
+        }
+        return bmp
+    }
+
+    private fun makeChurchWall(): Bitmap {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(34, 31, 29))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = Random(707)
+        for (row in 0 until 10) {
+            val y = row * 51.2f
+            val off = if (row % 2 == 0) 0f else 64f
+            for (col in -1 until 5) {
+                val x = col * 128f + off
+                val shade = rng.nextInt(54, 86)
+                p.color = Color.rgb(shade + 8, shade + 4, shade - 2)
+                c.drawRect(x + 3f, y + 3f, x + 125f, y + 48f, p)
+            }
+        }
+        // Gothic lancet stained-glass window inset in center-upper wall
+        val arch = Path().apply {
+            moveTo(192f, 248f)
+            lineTo(192f, 118f)
+            quadTo(256f, 24f, 320f, 118f)
+            lineTo(320f, 248f)
+            close()
+        }
+        p.shader = LinearGradient(
+            256f, 36f, 256f, 248f,
+            intArrayOf(Color.rgb(36, 62, 112), Color.rgb(108, 30, 42), Color.rgb(122, 86, 32)),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawPath(arch, p)
+        p.shader = null
+        val lead = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(16, 14, 16)
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+        }
+        c.drawPath(arch, lead)
+        c.drawLine(256f, 52f, 256f, 248f, lead)
+        c.drawLine(192f, 148f, 320f, 148f, lead)
+        c.drawLine(192f, 198f, 320f, 198f, lead)
+
+        // Candle soot stains near base
+        val soot = Paint().apply {
+            shader = LinearGradient(
+                0f, 380f, 0f, 512f,
+                Color.TRANSPARENT, Color.argb(145, 10, 8, 8),
+                Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRect(0f, 380f, size.toFloat(), size.toFloat(), soot)
+        return bmp
+    }
+
+    private fun makeChurchFlagstones(): Bitmap {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(20, 18, 18))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = Random(808)
+        for (row in 0 until 8) {
+            for (col in 0 until 8) {
+                val even = (row + col) % 2 == 0
+                val v = if (even) rng.nextInt(48, 66) else rng.nextInt(26, 38)
+                p.color = Color.rgb(v + 4, v, v - 3)
+                c.drawRect(col * 64f + 2f, row * 64f + 2f, (col + 1) * 64f - 2f, (row + 1) * 64f - 2f, p)
+            }
+        }
+        val crack = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(105, 10, 9, 9)
+            strokeWidth = 2.5f
+            style = Paint.Style.STROKE
+        }
+        for (i in 0 until 24) {
+            val sx = rng.nextFloat() * size
+            val sy = rng.nextFloat() * size
+            c.drawLine(sx, sy, sx + rng.nextFloat() * 48f - 24f, sy + rng.nextFloat() * 48f - 24f, crack)
+        }
+        return bmp
+    }
+
+    private fun makeChurchVaultCeiling(): Bitmap {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(22, 19, 20))
+        val rib = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(46, 38, 34)
+            strokeWidth = 14f
+            style = Paint.Style.STROKE
+        }
+        c.drawLine(0f, 0f, 512f, 512f, rib)
+        c.drawLine(512f, 0f, 0f, 512f, rib)
+        c.drawRect(8f, 8f, 504f, 504f, rib)
+        val boss = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(74, 58, 42) }
+        c.drawCircle(256f, 256f, 26f, boss)
+        return bmp
+    }
+
+    private fun makeSewerWall(): Bitmap {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(18, 22, 18))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = Random(909)
+        for (row in 0 until 16) {
+            val y = row * 32f
+            val off = if (row % 2 == 0) 0f else 32f
+            for (col in -1 until 9) {
+                val x = col * 64f + off
+                val r = rng.nextInt(36, 62)
+                val g = rng.nextInt(40, 64)
+                val b = rng.nextInt(28, 44)
+                p.color = Color.rgb(r, g, b)
+                c.drawRoundRect(x + 2f, y + 2f, x + 62f, y + 30f, 3f, 3f, p)
+            }
+        }
+        // Wet algae waterline slime near floor + vertical rust leaks
+        val slime = Paint().apply {
+            shader = LinearGradient(
+                0f, 320f, 0f, 512f,
+                intArrayOf(Color.TRANSPARENT, Color.argb(145, 22, 54, 24), Color.argb(215, 14, 38, 16)),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRect(0f, 320f, size.toFloat(), size.toFloat(), slime)
+        for (i in 0 until 26) {
+            val rx = rng.nextFloat() * size
+            p.color = Color.argb(95, 72, 34, 14)
+            c.drawRect(rx, rng.nextFloat() * 140f, rx + rng.nextFloat() * 8f + 3f, 512f, p)
+        }
+        return bmp
+    }
+
+    private fun makeSewerFloor(): Bitmap {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        // Wet concrete ledges flanking central sewage water channel
+        c.drawColor(Color.rgb(34, 40, 36))
+        val rng = Random(1010)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0 until 180) {
+            val s = rng.nextInt(24, 52)
+            p.color = Color.argb(115, s, s + 8, s + 2)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 18f + 4f, p)
+        }
+        // Central dark murky sewage water stream
+        val water = Paint().apply {
+            shader = LinearGradient(
+                148f, 0f, 364f, 0f,
+                intArrayOf(
+                    Color.argb(40, 12, 26, 18),
+                    Color.rgb(10, 26, 20),
+                    Color.rgb(16, 38, 28),
+                    Color.rgb(10, 26, 20),
+                    Color.argb(40, 12, 26, 18)
+                ),
+                floatArrayOf(0f, 0.18f, 0.5f, 0.82f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRect(148f, 0f, 364f, size.toFloat(), water)
+        // Iron grate bars across channel
+        val grate = Paint().apply {
+            color = Color.rgb(28, 24, 22)
+            strokeWidth = 7f
+        }
+        for (y in 24 until size step 48) {
+            c.drawLine(170f, y.toFloat(), 342f, y.toFloat(), grate)
+        }
+        return bmp
+    }
+
+    private fun makeSewerCeiling(): Bitmap {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(22, 26, 22))
+        val rng = Random(1111)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0 until 120) {
+            p.color = Color.argb(75, 10, 14, 10)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 32f + 8f, p)
+        }
+        // Overhead rusted drainage pipes
+        val pipe = Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, 36f, Color.rgb(66, 36, 22), Color.rgb(28, 16, 12), Shader.TileMode.REPEAT)
+        }
+        c.drawRect(0f, 110f, size.toFloat(), 146f, pipe)
+        c.drawRect(0f, 366f, size.toFloat(), 402f, pipe)
+        return bmp
+    }
+
+    private fun makeDarkOakProp(): Bitmap {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(46, 28, 18))
+        val grain = Paint().apply {
+            color = Color.rgb(24, 14, 9)
+            strokeWidth = 3f
+        }
+        for (x in 8 until size step 14) {
+            c.drawLine(x.toFloat(), 0f, x.toFloat(), size.toFloat(), grain)
+        }
+        val trim = Paint().apply {
+            color = Color.rgb(68, 44, 28)
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+        }
+        c.drawRect(8f, 8f, 248f, 248f, trim)
+        return bmp
+    }
+
+    private fun makeRustedIronProp(): Bitmap {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(40, 34, 30))
+        val rng = Random(1212)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0 until 140) {
+            p.color = Color.argb(rng.nextInt(45, 110), rng.nextInt(64, 112), rng.nextInt(30, 52), 16)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 14f + 3f, p)
+        }
+        val flange = Paint().apply {
+            color = Color.rgb(26, 28, 30)
+            strokeWidth = 10f
+        }
+        c.drawLine(0f, 64f, 256f, 64f, flange)
+        c.drawLine(0f, 192f, 256f, 192f, flange)
+        return bmp
+    }
+
+    private fun makeRatFurTexture(): Bitmap {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(74, 62, 54))
+        val rng = Random(1337)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Wet matted dark sewer-rat fur strands
+        for (i in 0 until 900) {
+            val v = rng.nextInt(36, 98)
+            p.color = Color.argb(165, v + 8, v, v - 8)
+            p.strokeWidth = 1.6f
+            val x = rng.nextFloat() * size
+            val y = rng.nextFloat() * size
+            c.drawLine(x, y, x + 8f + rng.nextFloat() * 8f, y + (rng.nextFloat() - 0.5f) * 4f, p)
+        }
+        // Subtle darker dorsal spine stripe
+        val spine = Paint().apply {
+            shader = LinearGradient(
+                0f, 80f, 0f, 176f,
+                intArrayOf(Color.TRANSPARENT, Color.argb(135, 28, 22, 18), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRect(0f, 80f, size.toFloat(), 176f, spine)
+        return bmp
+    }
+
+    private fun makeBatWingTexture(): Bitmap {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(26, 22, 24))
+        val rng = Random(2048)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0 until 260) {
+            val v = rng.nextInt(18, 48)
+            p.color = Color.argb(120, v + 6, v + 2, v)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, rng.nextFloat() * 14f + 4f, p)
+        }
+        // Subtle radial wing-finger bone ribs & leathery membrane veins
+        val rib = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(155, 58, 44, 38)
+            strokeWidth = 5f
+        }
+        c.drawLine(0f, 24f, 256f, 24f, rib)
+        c.drawLine(0f, 24f, 232f, 168f, rib)
+        c.drawLine(0f, 24f, 148f, 244f, rib)
+        c.drawLine(0f, 24f, 44f, 248f, rib)
         return bmp
     }
 }

@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_slendrina_emblem_1794927940971"
+        android:drawable="@drawable/ic_chihuahua_emblem_1796567552239"
         android:gravity="center" />
 </layer-list>

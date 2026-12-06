@@ -55,6 +55,7 @@ class HorrorRenderer(
     private var dustVertexCount = 0
 
     private var unitDoorVbo = 0
+    private var unitBoxVbo = 0
     private var unitBillboardVbo = 0
     private var reticleVbo = 0
 
@@ -91,6 +92,7 @@ class HorrorRenderer(
     private var uVrVigLoc = 0
     private var uEyeViewportLoc = 0
     private var uColorVibrancyLoc = 0
+    private var uWaterRippleLoc = 0
 
     // Dust particle uniforms
     private var uDustMvpLoc = 0
@@ -122,125 +124,148 @@ class HorrorRenderer(
     private var lastNs = System.nanoTime()
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-        GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        try {
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
-        worldProgram = createProgram(WORLD_VERT_SHADER, WORLD_FRAG_SHADER)
-        uMvpLoc = GLES30.glGetUniformLocation(worldProgram, "uMVP")
-        uMvLoc = GLES30.glGetUniformLocation(worldProgram, "uMV")
-        uModelLoc = GLES30.glGetUniformLocation(worldProgram, "uModel")
-        uTexLoc = GLES30.glGetUniformLocation(worldProgram, "uTex")
-        uFlashOnLoc = GLES30.glGetUniformLocation(worldProgram, "uFlashOn")
-        uFlashFlickerLoc = GLES30.glGetUniformLocation(worldProgram, "uFlashFlicker")
-        uFogColorLoc = GLES30.glGetUniformLocation(worldProgram, "uFogColor")
-        uFogDensityLoc = GLES30.glGetUniformLocation(worldProgram, "uFogDensity")
-        uEmissiveLoc = GLES30.glGetUniformLocation(worldProgram, "uEmissive")
-        uTintLoc = GLES30.glGetUniformLocation(worldProgram, "uTint")
-        uBumpStrengthLoc = GLES30.glGetUniformLocation(worldProgram, "uBumpStrength")
-        uSpecularStrengthLoc = GLES30.glGetUniformLocation(worldProgram, "uSpecularStrength")
-        uApplyAoLoc = GLES30.glGetUniformLocation(worldProgram, "uApplyAo")
-        uWallHeightLoc = GLES30.glGetUniformLocation(worldProgram, "uWallHeight")
-        uExitPosLoc = GLES30.glGetUniformLocation(worldProgram, "uExitPos")
-        uExitGlowLoc = GLES30.glGetUniformLocation(worldProgram, "uExitGlow")
-        uSlendrinaPosLoc = GLES30.glGetUniformLocation(worldProgram, "uSlendrinaPos")
-        uSlendrinaGlowLoc = GLES30.glGetUniformLocation(worldProgram, "uSlendrinaGlow")
-        uStaticLoc = GLES30.glGetUniformLocation(worldProgram, "uStaticAmount")
-        uDamageTintLoc = GLES30.glGetUniformLocation(worldProgram, "uDamageTint")
-        uTimeLoc = GLES30.glGetUniformLocation(worldProgram, "uTime")
-        uVrVigLoc = GLES30.glGetUniformLocation(worldProgram, "uVrVignette")
-        uEyeViewportLoc = GLES30.glGetUniformLocation(worldProgram, "uEyeViewport")
-        uColorVibrancyLoc = GLES30.glGetUniformLocation(worldProgram, "uColorVibrancy")
+            worldProgram = createProgram(WORLD_VERT_SHADER, WORLD_FRAG_SHADER)
+            uMvpLoc = GLES30.glGetUniformLocation(worldProgram, "uMVP")
+            uMvLoc = GLES30.glGetUniformLocation(worldProgram, "uMV")
+            uModelLoc = GLES30.glGetUniformLocation(worldProgram, "uModel")
+            uTexLoc = GLES30.glGetUniformLocation(worldProgram, "uTex")
+            uFlashOnLoc = GLES30.glGetUniformLocation(worldProgram, "uFlashOn")
+            uFlashFlickerLoc = GLES30.glGetUniformLocation(worldProgram, "uFlashFlicker")
+            uFogColorLoc = GLES30.glGetUniformLocation(worldProgram, "uFogColor")
+            uFogDensityLoc = GLES30.glGetUniformLocation(worldProgram, "uFogDensity")
+            uEmissiveLoc = GLES30.glGetUniformLocation(worldProgram, "uEmissive")
+            uTintLoc = GLES30.glGetUniformLocation(worldProgram, "uTint")
+            uBumpStrengthLoc = GLES30.glGetUniformLocation(worldProgram, "uBumpStrength")
+            uSpecularStrengthLoc = GLES30.glGetUniformLocation(worldProgram, "uSpecularStrength")
+            uApplyAoLoc = GLES30.glGetUniformLocation(worldProgram, "uApplyAo")
+            uWallHeightLoc = GLES30.glGetUniformLocation(worldProgram, "uWallHeight")
+            uExitPosLoc = GLES30.glGetUniformLocation(worldProgram, "uExitPos")
+            uExitGlowLoc = GLES30.glGetUniformLocation(worldProgram, "uExitGlow")
+            uSlendrinaPosLoc = GLES30.glGetUniformLocation(worldProgram, "uSlendrinaPos")
+            uSlendrinaGlowLoc = GLES30.glGetUniformLocation(worldProgram, "uSlendrinaGlow")
+            uStaticLoc = GLES30.glGetUniformLocation(worldProgram, "uStaticAmount")
+            uDamageTintLoc = GLES30.glGetUniformLocation(worldProgram, "uDamageTint")
+            uTimeLoc = GLES30.glGetUniformLocation(worldProgram, "uTime")
+            uVrVigLoc = GLES30.glGetUniformLocation(worldProgram, "uVrVignette")
+            uEyeViewportLoc = GLES30.glGetUniformLocation(worldProgram, "uEyeViewport")
+            uColorVibrancyLoc = GLES30.glGetUniformLocation(worldProgram, "uColorVibrancy")
+            uWaterRippleLoc = GLES30.glGetUniformLocation(worldProgram, "uWaterRipple")
 
-        dustProgram = createProgram(DUST_VERT_SHADER, DUST_FRAG_SHADER)
-        uDustMvpLoc = GLES30.glGetUniformLocation(dustProgram, "uMVP")
-        uDustTimeLoc = GLES30.glGetUniformLocation(dustProgram, "uTime")
-        uDustColorLoc = GLES30.glGetUniformLocation(dustProgram, "uColor")
+            dustProgram = createProgram(DUST_VERT_SHADER, DUST_FRAG_SHADER)
+            uDustMvpLoc = GLES30.glGetUniformLocation(dustProgram, "uMVP")
+            uDustTimeLoc = GLES30.glGetUniformLocation(dustProgram, "uTime")
+            uDustColorLoc = GLES30.glGetUniformLocation(dustProgram, "uColor")
 
-        postProgram = createProgram(POST_VERT_SHADER, POST_FRAG_SHADER)
-        uPostTexLoc = GLES30.glGetUniformLocation(postProgram, "uTex")
-        uPostTexelLoc = GLES30.glGetUniformLocation(postProgram, "uTexelSize")
-        uPostTimeLoc = GLES30.glGetUniformLocation(postProgram, "uTime")
-        uPostStaticLoc = GLES30.glGetUniformLocation(postProgram, "uStaticAmount")
-        uPostDamageLoc = GLES30.glGetUniformLocation(postProgram, "uDamageTint")
-        uPostVibrancyLoc = GLES30.glGetUniformLocation(postProgram, "uColorVibrancy")
-        uPostK1Loc = GLES30.glGetUniformLocation(postProgram, "uK1")
-        uPostK2Loc = GLES30.glGetUniformLocation(postProgram, "uK2")
-        uPostChromaticLoc = GLES30.glGetUniformLocation(postProgram, "uChromatic")
+            postProgram = createProgram(POST_VERT_SHADER, POST_FRAG_SHADER)
+            uPostTexLoc = GLES30.glGetUniformLocation(postProgram, "uTex")
+            uPostTexelLoc = GLES30.glGetUniformLocation(postProgram, "uTexelSize")
+            uPostTimeLoc = GLES30.glGetUniformLocation(postProgram, "uTime")
+            uPostStaticLoc = GLES30.glGetUniformLocation(postProgram, "uStaticAmount")
+            uPostDamageLoc = GLES30.glGetUniformLocation(postProgram, "uDamageTint")
+            uPostVibrancyLoc = GLES30.glGetUniformLocation(postProgram, "uColorVibrancy")
+            uPostK1Loc = GLES30.glGetUniformLocation(postProgram, "uK1")
+            uPostK2Loc = GLES30.glGetUniformLocation(postProgram, "uK2")
+            uPostChromaticLoc = GLES30.glGetUniformLocation(postProgram, "uChromatic")
 
-        hudProgram = createProgram(HUD_VERT_SHADER, HUD_FRAG_SHADER)
-        uHudColorLoc = GLES30.glGetUniformLocation(hudProgram, "uColor")
-        uHudMvpLoc = GLES30.glGetUniformLocation(hudProgram, "uMVP")
+            hudProgram = createProgram(HUD_VERT_SHADER, HUD_FRAG_SHADER)
+            uHudColorLoc = GLES30.glGetUniformLocation(hudProgram, "uColor")
+            uHudMvpLoc = GLES30.glGetUniformLocation(hudProgram, "uMVP")
 
-        textures = ProceduralTextures.createAll(context)
-        createUnitPrimitives()
-        builtLevelRef = null
-        lastNs = System.nanoTime()
+            textures = ProceduralTextures.createAll(context)
+            createUnitPrimitives()
+            builtLevelRef = null
+            lastNs = System.nanoTime()
+        } catch (t: Throwable) {
+            Log.e("HorrorRenderer", "onSurfaceCreated failed", t)
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        surfaceWidth = width.coerceAtLeast(1)
-        surfaceHeight = height.coerceAtLeast(1)
-        val eyeW = (surfaceWidth / 2).coerceAtLeast(1)
-        setupEyeFbo(eyeW, surfaceHeight)
+        try {
+            surfaceWidth = width.coerceAtLeast(1)
+            surfaceHeight = height.coerceAtLeast(1)
+            val eyeW = (surfaceWidth / 2).coerceAtLeast(1)
+            setupEyeFbo(eyeW, surfaceHeight)
+        } catch (t: Throwable) {
+            Log.e("HorrorRenderer", "onSurfaceChanged failed", t)
+            eyeFboReady = false
+        }
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val now = System.nanoTime()
-        val dt = ((now - lastNs) / 1_000_000_000.0f).coerceIn(0.001f, 0.05f)
-        lastNs = now
+        try {
+            val now = System.nanoTime()
+            val dt = ((now - lastNs) / 1_000_000_000.0f).coerceIn(0.001f, 0.05f)
+            lastNs = now
 
-        engine.tick(dt, headBobScale = 0.25f)
-        onFrameTick()
+            engine.tick(dt, headBobScale = 0.25f)
+            onFrameTick()
 
-        val level = engine.level
-        if (builtLevelRef !== level) {
-            rebuildStaticGeometry(level)
-            builtLevelRef = level
+            if (worldProgram == 0) {
+                GLES30.glClearColor(0.015f, 0.012f, 0.018f, 1f)
+                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+                return
+            }
+
+            val level = engine.level
+            if (builtLevelRef !== level) {
+                rebuildStaticGeometry(level)
+                builtLevelRef = level
+            }
+
+            val map = level.map
+            val halfW = (surfaceWidth / 2).coerceAtLeast(1)
+            val rightW = (surfaceWidth - halfW).coerceAtLeast(1)
+            val leftAspect = halfW.toFloat() / surfaceHeight.toFloat()
+            val rightAspect = rightW.toFloat() / surfaceHeight.toFloat()
+            val halfIpd = OculusGoDisplayProfile.HALF_IPD_METERS
+
+            if (eyeFboReady && postProgram != 0) {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+                GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+                GLES30.glClearColor(0.015f, 0.012f, 0.018f, 1f)
+                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+                // Left Eye -> Offscreen FBO -> Oculus Go Fresnel Post-Process
+                renderEyeToFboAndBlit(
+                    targetX = 0, targetW = halfW, targetH = surfaceHeight,
+                    aspect = leftAspect, eyeOffset = -halfIpd, map = map
+                )
+                // Right Eye -> Offscreen FBO -> Oculus Go Fresnel Post-Process
+                renderEyeToFboAndBlit(
+                    targetX = halfW, targetW = rightW, targetH = surfaceHeight,
+                    aspect = rightAspect, eyeOffset = halfIpd, map = map
+                )
+            } else {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+                GLES30.glClearColor(map.fogColorR, map.fogColorG, map.fogColorB, 1f)
+                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+                GLES30.glViewport(0, 0, halfW, surfaceHeight)
+                renderEyeScene(
+                    vpX = 0f, vpY = 0f, vpW = halfW.toFloat(), vpH = surfaceHeight.toFloat(),
+                    aspect = leftAspect, eyeOffset = -halfIpd, applyInlineVignette = true
+                )
+                GLES30.glViewport(halfW, 0, rightW, surfaceHeight)
+                renderEyeScene(
+                    vpX = halfW.toFloat(), vpY = 0f, vpW = rightW.toFloat(), vpH = surfaceHeight.toFloat(),
+                    aspect = rightAspect, eyeOffset = halfIpd, applyInlineVignette = true
+                )
+            }
+
+            // Thin soft-obsidian divider (minimizes Fresnel god rays)
+            if (hudProgram != 0) {
+                GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+                drawCenterDivider()
+            }
+        } catch (t: Throwable) {
+            Log.e("HorrorRenderer", "onDrawFrame error", t)
         }
-
-        val map = level.map
-        val halfW = (surfaceWidth / 2).coerceAtLeast(1)
-        val rightW = (surfaceWidth - halfW).coerceAtLeast(1)
-        val leftAspect = halfW.toFloat() / surfaceHeight.toFloat()
-        val rightAspect = rightW.toFloat() / surfaceHeight.toFloat()
-        val halfIpd = OculusGoDisplayProfile.HALF_IPD_METERS
-
-        if (eyeFboReady) {
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
-            GLES30.glClearColor(0.015f, 0.012f, 0.018f, 1f)
-            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-
-            // Left Eye -> Offscreen FBO -> Oculus Go Fresnel Post-Process
-            renderEyeToFboAndBlit(
-                targetX = 0, targetW = halfW, targetH = surfaceHeight,
-                aspect = leftAspect, eyeOffset = -halfIpd, map = map
-            )
-            // Right Eye -> Offscreen FBO -> Oculus Go Fresnel Post-Process
-            renderEyeToFboAndBlit(
-                targetX = halfW, targetW = rightW, targetH = surfaceHeight,
-                aspect = rightAspect, eyeOffset = halfIpd, map = map
-            )
-        } else {
-            GLES30.glClearColor(map.fogColorR, map.fogColorG, map.fogColorB, 1f)
-            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-
-            GLES30.glViewport(0, 0, halfW, surfaceHeight)
-            renderEyeScene(
-                vpX = 0f, vpY = 0f, vpW = halfW.toFloat(), vpH = surfaceHeight.toFloat(),
-                aspect = leftAspect, eyeOffset = -halfIpd, applyInlineVignette = true
-            )
-            GLES30.glViewport(halfW, 0, rightW, surfaceHeight)
-            renderEyeScene(
-                vpX = halfW.toFloat(), vpY = 0f, vpW = rightW.toFloat(), vpH = surfaceHeight.toFloat(),
-                aspect = rightAspect, eyeOffset = halfIpd, applyInlineVignette = true
-            )
-        }
-
-        // Thin soft-obsidian divider (minimizes Fresnel god rays)
-        GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
-        drawCenterDivider()
     }
 
     private fun renderEyeToFboAndBlit(
@@ -343,7 +368,7 @@ class HorrorRenderer(
         GLES30.glUniform1f(uFlashFlickerLoc, engine.flashlightFlicker)
         GLES30.glUniform3f(uFogColorLoc, map.fogColorR, map.fogColorG, map.fogColorB)
         GLES30.glUniform1f(uFogDensityLoc, map.fogDensity)
-        GLES30.glUniform1f(uWallHeightLoc, if (level.outdoors) 2.5f else WALL_HEIGHT)
+        GLES30.glUniform1f(uWallHeightLoc, level.wallHeight)
         val exitUnlocked = engine.booksCollected >= map.targetBooks
         GLES30.glUniform3f(uExitPosLoc, level.exitX, 0.85f, level.exitZ)
         GLES30.glUniform1f(uExitGlowLoc, if (exitUnlocked) 1.35f else 0.35f)
@@ -358,6 +383,7 @@ class HorrorRenderer(
         GLES30.glUniform1f(uVrVigLoc, if (applyInlineVignette) 1f else 0f)
         GLES30.glUniform4f(uEyeViewportLoc, vpX, vpY, vpW, vpH)
         GLES30.glUniform1f(uColorVibrancyLoc, OculusGoDisplayProfile.vibrancyFor(refreshRate))
+        GLES30.glUniform1f(uWaterRippleLoc, 0f)
 
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
@@ -372,29 +398,61 @@ class HorrorRenderer(
             GameMap.HOUSE -> texSet.wallHouse
             GameMap.YARD -> texSet.wallYard
             GameMap.HOTEL -> texSet.wallHotel
+            GameMap.CEMETERY -> texSet.wallCemetery
+            GameMap.CHURCH -> texSet.wallChurch
+            GameMap.SEWER -> texSet.wallSewer
         }
         val floorTex = when (map) {
             GameMap.HOUSE -> texSet.floorHouse
             GameMap.YARD -> texSet.floorYard
             GameMap.HOTEL -> texSet.floorHotel
+            GameMap.CEMETERY -> texSet.floorCemetery
+            GameMap.CHURCH -> texSet.floorChurch
+            GameMap.SEWER -> texSet.floorSewer
         }
-        val ceilTex = if (level.outdoors) texSet.ceilingSky else texSet.ceilingIndoors
+        val ceilTex = when {
+            level.outdoors -> texSet.ceilingSky
+            map == GameMap.CHURCH -> texSet.ceilingChurch
+            map == GameMap.SEWER -> texSet.ceilingSewer
+            else -> texSet.ceilingIndoors
+        }
+        val propTex = when (map) {
+            GameMap.HOUSE, GameMap.HOTEL -> texSet.propWood
+            GameMap.SEWER -> texSet.propRust
+            else -> texSet.prop
+        }
 
         // Walls with strong relief bump + architectural corner AO
         GLES30.glUniform1f(uBumpStrengthLoc, 0.85f)
-        GLES30.glUniform1f(uSpecularStrengthLoc, if (map == GameMap.YARD) 0.38f else 0.20f)
+        GLES30.glUniform1f(
+            uSpecularStrengthLoc,
+            when (map) {
+                GameMap.SEWER -> 0.52f
+                GameMap.YARD, GameMap.CEMETERY -> 0.36f
+                else -> 0.22f
+            }
+        )
         GLES30.glUniform1f(uApplyAoLoc, 1f)
         drawStaticBatch(wallVbo, wallVertexCount, wallTex)
 
-        // Floors
-        GLES30.glUniform1f(uBumpStrengthLoc, 0.65f)
-        GLES30.glUniform1f(uSpecularStrengthLoc, if (map == GameMap.HOTEL) 0.14f else 0.34f)
+        // Floors (animated glistening water ripples on Sewer floor)
+        GLES30.glUniform1f(uBumpStrengthLoc, if (level.isWetFloor) 0.80f else 0.65f)
+        GLES30.glUniform1f(
+            uSpecularStrengthLoc,
+            when {
+                level.isWetFloor -> 0.78f
+                map == GameMap.HOTEL -> 0.14f
+                else -> 0.34f
+            }
+        )
         GLES30.glUniform1f(uApplyAoLoc, 0.45f)
+        GLES30.glUniform1f(uWaterRippleLoc, if (level.isWetFloor) 1f else 0f)
         drawStaticBatch(floorVbo, floorVertexCount, floorTex)
+        GLES30.glUniform1f(uWaterRippleLoc, 0f)
 
         // Ceilings / Night Sky
         GLES30.glUniform1f(uBumpStrengthLoc, 0.30f)
-        GLES30.glUniform1f(uSpecularStrengthLoc, 0.08f)
+        GLES30.glUniform1f(uSpecularStrengthLoc, if (map == GameMap.SEWER) 0.28f else 0.08f)
         GLES30.glUniform1f(uApplyAoLoc, if (level.outdoors) 0f else 0.7f)
         if (level.outdoors) {
             GLES30.glUniform1f(uEmissiveLoc, 0.68f)
@@ -404,9 +462,9 @@ class HorrorRenderer(
 
         // Props & Architectural trim
         GLES30.glUniform1f(uBumpStrengthLoc, 0.75f)
-        GLES30.glUniform1f(uSpecularStrengthLoc, 0.28f)
+        GLES30.glUniform1f(uSpecularStrengthLoc, if (map == GameMap.SEWER) 0.46f else 0.28f)
         GLES30.glUniform1f(uApplyAoLoc, 0.6f)
-        drawStaticBatch(propVbo, propVertexCount, texSet.prop)
+        drawStaticBatch(propVbo, propVertexCount, propTex)
 
         // Dynamic doors
         GLES30.glUniform1f(uBumpStrengthLoc, 0.90f)
@@ -435,6 +493,16 @@ class HorrorRenderer(
             GLES30.glUniform1f(uEmissiveLoc, if (highlighted) 0.28f else 0f)
             GLES30.glUniform3f(uTintLoc, 1f, if (highlighted) 1.18f else 1f, 1f)
             drawUnitBuffer(unitDoorVbo, 36, if (door.isLocked) texSet.doorLocked else texSet.door)
+        }
+
+        // Articulated 3D Sewer Rats scurrying in tunnels
+        if (level.rats.isNotEmpty() && unitBoxVbo != 0) {
+            drawRats(level, texSet, camX, camZ)
+        }
+
+        // Articulated 3D Cemetery Bats flying overhead
+        if (level.bats.isNotEmpty() && unitBoxVbo != 0) {
+            drawBats(level, texSet, camX, camZ)
         }
 
         // Draw billboarded items & floating atmospheric dust
@@ -518,9 +586,24 @@ class HorrorRenderer(
         GLES30.glUseProgram(dustProgram)
         GLES30.glUniformMatrix4fv(uDustMvpLoc, 1, false, vpMatrix, 0)
         GLES30.glUniform1f(uDustTimeLoc, engine.elapsedTime)
-        val r = if (engine.stareIntensity > 0.1f) 0.92f else if (map == GameMap.YARD) 0.68f else 0.85f
-        val g = if (engine.stareIntensity > 0.1f) 0.35f else if (map == GameMap.YARD) 0.78f else 0.79f
-        val b = if (engine.stareIntensity > 0.1f) 0.35f else if (map == GameMap.YARD) 0.88f else 0.70f
+        val r = when {
+            engine.stareIntensity > 0.1f -> 0.92f
+            map == GameMap.YARD || map == GameMap.CEMETERY -> 0.68f
+            map == GameMap.SEWER -> 0.62f
+            else -> 0.85f
+        }
+        val g = when {
+            engine.stareIntensity > 0.1f -> 0.35f
+            map == GameMap.YARD || map == GameMap.CEMETERY -> 0.78f
+            map == GameMap.SEWER -> 0.76f
+            else -> 0.79f
+        }
+        val b = when {
+            engine.stareIntensity > 0.1f -> 0.35f
+            map == GameMap.YARD || map == GameMap.CEMETERY -> 0.88f
+            map == GameMap.SEWER -> 0.64f
+            else -> 0.70f
+        }
         GLES30.glUniform4f(uDustColorLoc, r, g, b, 0.34f)
 
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, dustVbo)
@@ -561,6 +644,165 @@ class HorrorRenderer(
         GLES30.glUniform1f(uEmissiveLoc, emissive)
         GLES30.glUniform3f(uTintLoc, tintR, tintG, tintB)
         drawUnitBuffer(unitBillboardVbo, 6, texId)
+    }
+
+    private fun drawRats(level: LevelData, texSet: TextureSet, camX: Float, camZ: Float) {
+        GLES30.glUniform1f(uBumpStrengthLoc, 0.45f)
+        GLES30.glUniform1f(uSpecularStrengthLoc, 0.52f)
+        GLES30.glUniform1f(uApplyAoLoc, 0f)
+
+        for (rat in level.rats) {
+            val dx = rat.x - camX
+            val dz = rat.z - camZ
+            if (dx * dx + dz * dz > 484f) continue // cull beyond 22m
+
+            val s = rat.scale
+            val deg = 90f - rat.yawRad * 180f / PI.toFloat()
+            val stride = sin(rat.runPhase)
+            val bob = kotlin.math.abs(stride) * 0.016f * s
+            val headNod = sin(rat.runPhase * 1.4f) * 6f
+            val tailWag = sin(rat.runPhase * 0.75f) * 22f
+
+            fun drawPart(
+                lx: Float, ly: Float, lz: Float,
+                sx: Float, sy: Float, sz: Float,
+                rotY: Float = 0f,
+                rotX: Float = 0f,
+                tintR: Float = 1f, tintG: Float = 1f, tintB: Float = 1f,
+                emissive: Float = 0f
+            ) {
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, rat.x, bob, rat.z)
+                Matrix.rotateM(modelMatrix, 0, deg, 0f, 1f, 0f)
+                Matrix.translateM(modelMatrix, 0, lx * s, ly * s, lz * s)
+                if (rotY != 0f) Matrix.rotateM(modelMatrix, 0, rotY, 0f, 1f, 0f)
+                if (rotX != 0f) Matrix.rotateM(modelMatrix, 0, rotX, 1f, 0f, 0f)
+                Matrix.scaleM(modelMatrix, 0, sx * s, sy * s, sz * s)
+                Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
+                Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, mvMatrix, 0)
+                GLES30.glUniformMatrix4fv(uModelLoc, 1, false, modelMatrix, 0)
+                GLES30.glUniformMatrix4fv(uMvLoc, 1, false, mvMatrix, 0)
+                GLES30.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
+                GLES30.glUniform1f(uEmissiveLoc, emissive)
+                GLES30.glUniform3f(uTintLoc, tintR, tintG, tintB)
+                drawUnitBuffer(unitBoxVbo, 36, texSet.rat)
+            }
+
+            // Arched furry torso + plump rear haunches
+            drawPart(0f, 0.078f, -0.01f, 0.115f, 0.095f, 0.22f, rotX = -4f)
+            drawPart(0f, 0.072f, -0.09f, 0.128f, 0.088f, 0.12f, tintR = 0.88f, tintG = 0.86f, tintB = 0.84f)
+
+            // Tapered head & twitching pointed snout
+            drawPart(0f, 0.085f, 0.13f, 0.082f, 0.068f, 0.11f, rotX = headNod)
+            drawPart(0f, 0.072f, 0.195f, 0.046f, 0.042f, 0.068f, rotX = headNod, tintR = 1.05f, tintG = 0.88f, tintB = 0.85f)
+
+            // Pinkish inner ears
+            drawPart(-0.036f, 0.124f, 0.105f, 0.022f, 0.040f, 0.016f, rotY = -20f, tintR = 1.25f, tintG = 0.78f, tintB = 0.78f)
+            drawPart(0.036f, 0.124f, 0.105f, 0.022f, 0.040f, 0.016f, rotY = 20f, tintR = 1.25f, tintG = 0.78f, tintB = 0.78f)
+
+            // Glinting dark-red sewer rat eyes that catch flashlight beams
+            drawPart(-0.032f, 0.098f, 0.165f, 0.014f, 0.014f, 0.014f, tintR = 1.5f, tintG = 0.35f, tintB = 0.25f, emissive = 0.55f)
+            drawPart(0.032f, 0.098f, 0.165f, 0.014f, 0.014f, 0.014f, tintR = 1.5f, tintG = 0.35f, tintB = 0.25f, emissive = 0.55f)
+
+            // 4 scurrying animated legs
+            val fl = stride * 0.032f
+            val fr = -stride * 0.032f
+            drawPart(-0.052f, 0.028f, 0.06f + fl, 0.022f, 0.055f, 0.028f, tintR = 1.15f, tintG = 0.82f, tintB = 0.80f)
+            drawPart(0.052f, 0.028f, 0.06f + fr, 0.022f, 0.055f, 0.028f, tintR = 1.15f, tintG = 0.82f, tintB = 0.80f)
+            drawPart(-0.058f, 0.030f, -0.09f + fr, 0.026f, 0.058f, 0.032f, tintR = 1.15f, tintG = 0.82f, tintB = 0.80f)
+            drawPart(0.058f, 0.030f, -0.09f + fl, 0.026f, 0.058f, 0.032f, tintR = 1.15f, tintG = 0.82f, tintB = 0.80f)
+
+            // 2-segment scaly whipping tail
+            drawPart(0f, 0.044f, -0.20f, 0.020f, 0.018f, 0.14f, rotY = tailWag, rotX = 12f, tintR = 1.32f, tintG = 0.85f, tintB = 0.82f)
+            drawPart(
+                lx = -sin(tailWag * PI.toFloat() / 180f) * 0.065f,
+                ly = 0.026f,
+                lz = -0.32f,
+                sx = 0.013f, sy = 0.013f, sz = 0.13f,
+                rotY = tailWag * 1.6f, rotX = 6f,
+                tintR = 1.35f, tintG = 0.86f, tintB = 0.84f
+            )
+        }
+    }
+
+    private fun drawBats(level: LevelData, texSet: TextureSet, camX: Float, camZ: Float) {
+        GLES30.glUniform1f(uBumpStrengthLoc, 0.35f)
+        GLES30.glUniform1f(uSpecularStrengthLoc, 0.22f)
+        GLES30.glUniform1f(uApplyAoLoc, 0f)
+
+        for (bat in level.bats) {
+            val dx = bat.x - camX
+            val dz = bat.z - camZ
+            if (dx * dx + dz * dz > 676f) continue // cull beyond 26m
+
+            val s = bat.scale
+            val deg = 90f - bat.yawRad * 180f / PI.toFloat()
+            val flapSin = sin(bat.flapPhase)
+            val flapDeg = flapSin * 44f
+            val tipDeg = sin(bat.flapPhase - 0.55f) * 32f
+            val bob = -flapSin * 0.028f * s
+            val pitchDeg = if (bat.swoopTimer > 0f) 14f else 6f
+
+            fun drawBatPart(
+                lx: Float, ly: Float, lz: Float,
+                sx: Float, sy: Float, sz: Float,
+                rotZ: Float = 0f,
+                rotY: Float = 0f,
+                rotX: Float = 0f,
+                tintR: Float = 1f, tintG: Float = 1f, tintB: Float = 1f,
+                emissive: Float = 0f
+            ) {
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, bat.x, bat.y + bob, bat.z)
+                Matrix.rotateM(modelMatrix, 0, deg, 0f, 1f, 0f)
+                Matrix.rotateM(modelMatrix, 0, pitchDeg, 1f, 0f, 0f)
+                Matrix.translateM(modelMatrix, 0, lx * s, ly * s, lz * s)
+                if (rotZ != 0f) Matrix.rotateM(modelMatrix, 0, rotZ, 0f, 0f, 1f)
+                if (rotY != 0f) Matrix.rotateM(modelMatrix, 0, rotY, 0f, 1f, 0f)
+                if (rotX != 0f) Matrix.rotateM(modelMatrix, 0, rotX, 1f, 0f, 0f)
+                Matrix.scaleM(modelMatrix, 0, sx * s, sy * s, sz * s)
+                Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
+                Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, mvMatrix, 0)
+                GLES30.glUniformMatrix4fv(uModelLoc, 1, false, modelMatrix, 0)
+                GLES30.glUniformMatrix4fv(uMvLoc, 1, false, mvMatrix, 0)
+                GLES30.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
+                GLES30.glUniform1f(uEmissiveLoc, emissive)
+                GLES30.glUniform3f(uTintLoc, tintR, tintG, tintB)
+                drawUnitBuffer(unitBoxVbo, 36, texSet.batWing)
+            }
+
+            // Furry bat torso & head
+            drawBatPart(0f, 0f, 0f, 0.088f, 0.068f, 0.145f)
+            drawBatPart(0f, 0.015f, 0.095f, 0.068f, 0.058f, 0.072f)
+
+            // Upright pointed bat ears
+            drawBatPart(-0.024f, 0.060f, 0.092f, 0.018f, 0.044f, 0.018f, rotZ = 14f, tintR = 1.15f, tintG = 0.85f, tintB = 0.85f)
+            drawBatPart(0.024f, 0.060f, 0.092f, 0.018f, 0.044f, 0.018f, rotZ = -14f, tintR = 1.15f, tintG = 0.85f, tintB = 0.85f)
+
+            // Glinting amber-crimson bat eyes
+            drawBatPart(-0.024f, 0.024f, 0.128f, 0.014f, 0.014f, 0.014f, tintR = 1.6f, tintG = 0.55f, tintB = 0.25f, emissive = 0.60f)
+            drawBatPart(0.024f, 0.024f, 0.128f, 0.014f, 0.014f, 0.014f, tintR = 1.6f, tintG = 0.55f, tintB = 0.25f, emissive = 0.60f)
+
+            // Articulated Left Wing (inner arm + outer membrane tip)
+            val flapRad = flapDeg * PI.toFloat() / 180f
+            val innerMidX = 0.042f + cos(flapRad) * 0.115f
+            val innerMidY = 0.010f + sin(flapRad) * 0.115f
+            drawBatPart(-innerMidX, innerMidY, -0.01f, 0.22f, 0.014f, 0.175f, rotZ = -flapDeg, rotY = -8f)
+
+            val tipRad = (flapDeg + tipDeg) * PI.toFloat() / 180f
+            val elbowX = 0.042f + cos(flapRad) * 0.225f
+            val elbowY = 0.010f + sin(flapRad) * 0.225f
+            val tipMidX = elbowX + cos(tipRad) * 0.105f
+            val tipMidY = elbowY + sin(tipRad) * 0.105f
+            drawBatPart(-tipMidX, tipMidY, -0.025f, 0.21f, 0.010f, 0.135f, rotZ = -(flapDeg + tipDeg), rotY = -16f, tintR = 0.92f, tintG = 0.88f, tintB = 0.88f)
+
+            // Articulated Right Wing (inner arm + outer membrane tip)
+            drawBatPart(innerMidX, innerMidY, -0.01f, 0.22f, 0.014f, 0.175f, rotZ = flapDeg, rotY = 8f)
+            drawBatPart(tipMidX, tipMidY, -0.025f, 0.21f, 0.010f, 0.135f, rotZ = flapDeg + tipDeg, rotY = 16f, tintR = 0.92f, tintG = 0.88f, tintB = 0.88f)
+
+            // Tucked tail membrane
+            drawBatPart(0f, -0.008f, -0.098f, 0.068f, 0.012f, 0.068f, rotX = -10f)
+        }
     }
 
     private fun drawStaticBatch(vbo: Int, vertexCount: Int, texId: Int) {
@@ -693,8 +935,8 @@ class HorrorRenderer(
         val props = ArrayList<Float>(6144)
         val dust = ArrayList<Float>(2048)
 
-        val wallH = if (level.outdoors) 2.5f else WALL_HEIGHT
-        val ceilH = if (level.outdoors) 9.5f else WALL_HEIGHT
+        val wallH = level.wallHeight
+        val ceilH = if (level.outdoors) 9.5f else level.wallHeight
 
         for (gz in 0 until level.height) {
             for (gx in 0 until level.width) {
@@ -715,16 +957,33 @@ class HorrorRenderer(
                         addQuad(ceilings, x0, ceilH, z0, x0, ceilH, z1, x1, ceilH, z1, x1, ceilH, z0, 0f, -1f, 0f)
                     }
                     if (cell == CellType.PROP) {
-                        if (level.outdoors) {
-                            // Gothic tombstone / obelisk with stepped plinth
-                            addBox(props, x0 + 0.55f, 0f, z0 + 0.55f, x1 - 0.55f, 0.28f, z1 - 0.55f)
-                            addBox(props, x0 + 0.78f, 0.28f, z0 + 0.92f, x1 - 0.78f, 1.55f, z1 - 0.92f)
-                            addBox(props, x0 + 0.62f, 1.05f, z0 + 0.96f, x1 - 0.62f, 1.26f, z1 - 0.96f)
-                        } else {
-                            // Architectural pedestal + pillar + crown cap
-                            addBox(props, x0 + 0.55f, 0f, z0 + 0.55f, x1 - 0.55f, 0.26f, z1 - 0.55f)
-                            addBox(props, x0 + 0.76f, 0.26f, z0 + 0.76f, x1 - 0.76f, wallH - 0.24f, z1 - 0.76f)
-                            addBox(props, x0 + 0.58f, wallH - 0.24f, z0 + 0.58f, x1 - 0.58f, wallH, z1 - 0.58f)
+                        when {
+                            level.outdoors -> {
+                                // Gothic tombstone / cross / obelisk with stepped plinth
+                                addBox(props, x0 + 0.55f, 0f, z0 + 0.55f, x1 - 0.55f, 0.28f, z1 - 0.55f)
+                                addBox(props, x0 + 0.78f, 0.28f, z0 + 0.92f, x1 - 0.78f, 1.62f, z1 - 0.92f)
+                                addBox(props, x0 + 0.58f, 1.08f, z0 + 0.96f, x1 - 0.58f, 1.28f, z1 - 0.96f)
+                            }
+                            level.map == GameMap.CHURCH && ((gx + gz) % 2 == 0) -> {
+                                // Carved dark oak church pew bench
+                                addBox(props, x0 + 0.35f, 0f, z0 + 0.78f, x1 - 0.35f, 0.48f, z1 - 0.78f)
+                                addBox(props, x0 + 0.35f, 0.48f, z0 + 1.38f, x1 - 0.35f, 1.12f, z1 - 0.78f)
+                                addBox(props, x0 + 0.32f, 0f, z0 + 0.72f, x0 + 0.50f, 0.95f, z1 - 0.72f)
+                                addBox(props, x1 - 0.50f, 0f, z0 + 0.72f, x1 - 0.32f, 0.95f, z1 - 0.72f)
+                            }
+                            level.map == GameMap.SEWER -> {
+                                // Rusted drainage pipe column with bolted flange collars
+                                addBox(props, x0 + 0.62f, 0f, z0 + 0.62f, x1 - 0.62f, 0.22f, z1 - 0.62f)
+                                addBox(props, x0 + 0.86f, 0.22f, z0 + 0.86f, x1 - 0.86f, wallH, z1 - 0.86f)
+                                addBox(props, x0 + 0.72f, 1.22f, z0 + 0.72f, x1 - 0.72f, 1.38f, z1 - 0.72f)
+                                addBox(props, x0 + 0.72f, 2.32f, z0 + 0.72f, x1 - 0.72f, 2.48f, z1 - 0.72f)
+                            }
+                            else -> {
+                                // Architectural pedestal + pillar + crown cap
+                                addBox(props, x0 + 0.55f, 0f, z0 + 0.55f, x1 - 0.55f, 0.26f, z1 - 0.55f)
+                                addBox(props, x0 + 0.76f, 0.26f, z0 + 0.76f, x1 - 0.76f, wallH - 0.24f, z1 - 0.76f)
+                                addBox(props, x0 + 0.58f, wallH - 0.24f, z0 + 0.58f, x1 - 0.58f, wallH, z1 - 0.58f)
+                            }
                         }
                     }
                 }
@@ -797,6 +1056,10 @@ class HorrorRenderer(
         val doorVerts = ArrayList<Float>(36 * 8)
         addBox(doorVerts, 0f, 0f, -0.5f, 1f, 1f, 0.5f)
         unitDoorVbo = uploadBuffer(doorVerts)
+
+        val boxVerts = ArrayList<Float>(36 * 8)
+        addBox(boxVerts, -0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f)
+        unitBoxVbo = uploadBuffer(boxVerts)
 
         val bbVerts = ArrayList<Float>(6 * 8)
         addQuad(bbVerts, -0.5f, -0.5f, 0f, 0.5f, -0.5f, 0f, 0.5f, 0.5f, 0f, -0.5f, 0.5f, 0f, 0f, 0f, 1f)
@@ -874,7 +1137,7 @@ class HorrorRenderer(
     fun release() {
         deleteVbos()
         deleteEyeFbo()
-        val unitIds = intArrayOf(unitDoorVbo, unitBillboardVbo, reticleVbo).filter { it != 0 }.toIntArray()
+        val unitIds = intArrayOf(unitDoorVbo, unitBoxVbo, unitBillboardVbo, reticleVbo).filter { it != 0 }.toIntArray()
         if (unitIds.isNotEmpty()) GLES30.glDeleteBuffers(unitIds.size, unitIds, 0)
         textures?.let {
             val texIds = it.allIds()
@@ -886,28 +1149,39 @@ class HorrorRenderer(
     private fun createProgram(vertSrc: String, fragSrc: String): Int {
         val vs = compileShader(GLES30.GL_VERTEX_SHADER, vertSrc.trimIndent())
         val fs = compileShader(GLES30.GL_FRAGMENT_SHADER, fragSrc.trimIndent())
+        if (vs == 0 || fs == 0) {
+            if (vs != 0) GLES30.glDeleteShader(vs)
+            if (fs != 0) GLES30.glDeleteShader(fs)
+            return 0
+        }
         val prog = GLES30.glCreateProgram()
+        if (prog == 0) return 0
         GLES30.glAttachShader(prog, vs)
         GLES30.glAttachShader(prog, fs)
         GLES30.glLinkProgram(prog)
         val status = IntArray(1)
         GLES30.glGetProgramiv(prog, GLES30.GL_LINK_STATUS, status, 0)
-        if (status[0] == 0) {
-            Log.e("HorrorRenderer", "Program link failed: ${GLES30.glGetProgramInfoLog(prog)}")
-        }
         GLES30.glDeleteShader(vs)
         GLES30.glDeleteShader(fs)
+        if (status[0] == 0) {
+            Log.e("HorrorRenderer", "Program link failed: ${GLES30.glGetProgramInfoLog(prog)}")
+            GLES30.glDeleteProgram(prog)
+            return 0
+        }
         return prog
     }
 
     private fun compileShader(type: Int, src: String): Int {
         val shader = GLES30.glCreateShader(type)
+        if (shader == 0) return 0
         GLES30.glShaderSource(shader, src)
         GLES30.glCompileShader(shader)
         val status = IntArray(1)
         GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
         if (status[0] == 0) {
             Log.e("HorrorRenderer", "Shader compile failed: ${GLES30.glGetShaderInfoLog(shader)}")
+            GLES30.glDeleteShader(shader)
+            return 0
         }
         return shader
     }
@@ -963,6 +1237,7 @@ class HorrorRenderer(
             uniform float uVrVignette;
             uniform vec4 uEyeViewport;
             uniform float uColorVibrancy;
+            uniform float uWaterRipple;
             out vec4 fragColor;
 
             void main() {
@@ -970,8 +1245,8 @@ class HorrorRenderer(
                 if (tex.a < 0.08) discard;
 
                 float dist = length(vViewPos);
-                vec3 dirToCam = normalize(-vViewPos);
-                vec3 N = normalize(vViewNormal);
+                vec3 dirToCam = normalize(-vViewPos + vec3(0.0, 0.0, 0.0001));
+                vec3 N = normalize(vViewNormal + vec3(0.0, 0.0001, 0.0));
 
                 // Tangent-free procedural relief bump from texture luminance gradients
                 if (uBumpStrength > 0.01) {
@@ -984,10 +1259,19 @@ class HorrorRenderer(
                     N = normalize(N - surfGrad * (uBumpStrength * 0.35));
                 }
 
+                // Animated wet sewage ripples on Sewer floor channel
+                float waterBoost = 1.0;
+                if (uWaterRipple > 0.5) {
+                    float w1 = sin(vWorldPos.x * 9.5 + uTime * 2.4) * cos(vWorldPos.z * 8.5 - uTime * 1.9);
+                    float w2 = cos(vWorldPos.x * 16.0 - uTime * 3.1) * sin(vWorldPos.z * 14.0 + uTime * 2.7);
+                    N = normalize(N + vec3(w1 * 0.12, 0.0, w2 * 0.12));
+                    waterBoost = 1.0 + (w1 + w2) * 0.25;
+                }
+
                 float ndotl = max(dot(N, dirToCam), 0.18);
 
                 // Dual-cone realistic flashlight with Blinn-Phong specular sheen
-                vec3 rayDir = normalize(vViewPos);
+                vec3 rayDir = normalize(vViewPos + vec3(0.0, 0.0, -0.0001));
                 float spotCos = dot(rayDir, vec3(0.0, 0.0, -1.0));
                 float outerCone = smoothstep(0.73, 0.94, spotCos);
                 float innerHotspot = smoothstep(0.92, 0.992, spotCos);
@@ -997,7 +1281,7 @@ class HorrorRenderer(
 
                 // Subtle specular sheen under flashlight beam
                 vec3 H = normalize(dirToCam + vec3(0.0, 0.0, 1.0));
-                float spec = pow(max(dot(N, H), 0.0), 28.0) * uSpecularStrength * flashlight;
+                float spec = pow(max(dot(N, H), 0.0), 28.0) * uSpecularStrength * waterBoost * flashlight;
 
                 // Dynamic Exit Portal spectral cyan point light
                 float dExit = length(uExitPos - vWorldPos);

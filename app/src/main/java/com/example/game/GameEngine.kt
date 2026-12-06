@@ -29,6 +29,8 @@ interface GameAudioEvents {
     fun onSlendrinaAppear(closeRange: Boolean)
     fun onJumpscare()
     fun onVictory()
+    fun onRatSqueak(pan: Float, distance: Float) {}
+    fun onBatChirp(pan: Float, distance: Float) {}
 }
 
 data class HudSnapshot(
@@ -306,6 +308,8 @@ class GameEngine(
                 elapsedTime += dt
                 val flickerNoise = sin(elapsedTime * 19f) * sin(elapsedTime * 7f)
                 flashlightFlicker = if (flickerNoise > 0.78f) 0.55f else 0.96f
+                updateRatsLocked(dt, allowAudio = false)
+                updateBatsLocked(dt, allowAudio = false)
                 return
             }
 
@@ -369,6 +373,8 @@ class GameEngine(
             }
 
             updateTargetsLocked()
+            updateRatsLocked(dt, allowAudio = true)
+            updateBatsLocked(dt, allowAudio = true)
             updateSlendrinaLocked(dt)
         }
     }
@@ -396,6 +402,167 @@ class GameEngine(
             }
         }
         return false
+    }
+
+    private fun updateRatsLocked(dt: Float, allowAudio: Boolean) {
+        val rats = level.rats
+        if (rats.isEmpty()) return
+
+        val yaw = totalYawRad
+        val lookX = cos(yaw)
+        val lookZ = sin(yaw)
+        val rightX = -sin(yaw)
+        val rightZ = cos(yaw)
+
+        for (rat in rats) {
+            if (rat.squeakCooldown > 0f) {
+                rat.squeakCooldown = (rat.squeakCooldown - dt).coerceAtLeast(0f)
+            }
+
+            val dx = rat.x - playerX
+            val dz = rat.z - playerZ
+            val dist = hypot(dx, dz).coerceAtLeast(0.05f)
+            val dot = (dx * lookX + dz * lookZ) / dist
+
+            val startledByPlayer = dist < 4.2f ||
+                (flashlightOn && dist < 7.6f && dot > 0.74f && hasLineOfSight(playerX, playerZ, rat.x, rat.z))
+
+            if (startledByPlayer && rat.panicTimer <= 0.25f) {
+                rat.panicTimer = 2.0f + rng.nextFloat() * 1.4f
+                val awayYaw = atan2(dz, dx) + (rng.nextFloat() - 0.5f) * 0.7f
+                rat.yawRad = awayYaw
+                if (allowAudio && rat.squeakCooldown <= 0f) {
+                    val pan = ((dx * rightX + dz * rightZ) / dist).coerceIn(-1f, 1f)
+                    audioEvents?.onRatSqueak(pan, dist)
+                    rat.squeakCooldown = 2.6f + rng.nextFloat() * 3.2f
+                }
+            } else if (allowAudio && dist < 8.5f && rat.squeakCooldown <= 0f && rng.nextFloat() < dt * 0.28f) {
+                val pan = ((dx * rightX + dz * rightZ) / dist).coerceIn(-1f, 1f)
+                audioEvents?.onRatSqueak(pan, dist)
+                rat.squeakCooldown = 4.0f + rng.nextFloat() * 4.5f
+            }
+
+            if (rat.panicTimer > 0f) {
+                rat.panicTimer = (rat.panicTimer - dt).coerceAtLeast(0f)
+                rat.speed = rat.baseSpeed * 2.5f
+            } else {
+                rat.speed = rat.baseSpeed
+                // Gentle natural foraging wobble
+                rat.yawRad += sin(elapsedTime * 1.9f + rat.id * 2.1f) * 0.65f * dt
+            }
+
+            // Wall & obstacle steering probes
+            val probeDist = 0.45f
+            val fwdX = rat.x + cos(rat.yawRad) * probeDist
+            val fwdZ = rat.z + sin(rat.yawRad) * probeDist
+            if (collides(fwdX, fwdZ, 0.16f)) {
+                val turnAngles = floatArrayOf(0.75f, -0.75f, 1.45f, -1.45f, 2.35f, -2.35f, PI.toFloat())
+                var chosen = rat.yawRad + PI.toFloat()
+                for (offset in turnAngles) {
+                    val candidateYaw = rat.yawRad + offset
+                    val tx = rat.x + cos(candidateYaw) * probeDist
+                    val tz = rat.z + sin(candidateYaw) * probeDist
+                    if (!collides(tx, tz, 0.16f)) {
+                        chosen = candidateYaw
+                        break
+                    }
+                }
+                rat.yawRad = chosen
+            }
+
+            val stepX = rat.x + cos(rat.yawRad) * rat.speed * dt
+            val stepZ = rat.z + sin(rat.yawRad) * rat.speed * dt
+            if (!collides(stepX, rat.z, 0.15f)) {
+                rat.x = stepX
+            } else {
+                rat.yawRad = PI.toFloat() - rat.yawRad
+            }
+            if (!collides(rat.x, stepZ, 0.15f)) {
+                rat.z = stepZ
+            } else {
+                rat.yawRad = -rat.yawRad
+            }
+
+            rat.runPhase += dt * (8f + rat.speed * 10.5f)
+        }
+    }
+
+    private fun updateBatsLocked(dt: Float, allowAudio: Boolean) {
+        val bats = level.bats
+        if (bats.isEmpty()) return
+
+        val yaw = totalYawRad
+        val lookX = cos(yaw)
+        val lookZ = sin(yaw)
+        val rightX = -sin(yaw)
+        val rightZ = cos(yaw)
+
+        val minBound = CELL_SIZE * 1.1f
+        val maxBoundX = (level.width - 1.1f) * CELL_SIZE
+        val maxBoundZ = (level.height - 1.1f) * CELL_SIZE
+
+        for (bat in bats) {
+            if (bat.chirpCooldown > 0f) {
+                bat.chirpCooldown = (bat.chirpCooldown - dt).coerceAtLeast(0f)
+            }
+
+            val dx = bat.x - playerX
+            val dz = bat.z - playerZ
+            val dist = hypot(dx, dz).coerceAtLeast(0.05f)
+            val dot = (dx * lookX + dz * lookZ) / dist
+
+            val startled = dist < 4.6f || (flashlightOn && dist < 9.2f && dot > 0.72f)
+            if (startled && bat.swoopTimer <= 0.2f) {
+                bat.swoopTimer = 1.8f + rng.nextFloat() * 1.2f
+                bat.yawRad = atan2(dz, dx) + (rng.nextFloat() - 0.5f) * 0.9f
+                if (allowAudio && bat.chirpCooldown <= 0f) {
+                    val pan = ((dx * rightX + dz * rightZ) / dist).coerceIn(-1f, 1f)
+                    audioEvents?.onBatChirp(pan, dist)
+                    bat.chirpCooldown = 2.2f + rng.nextFloat() * 3.0f
+                }
+            } else if (allowAudio && dist < 11.5f && bat.chirpCooldown <= 0f && rng.nextFloat() < dt * 0.34f) {
+                val pan = ((dx * rightX + dz * rightZ) / dist).coerceIn(-1f, 1f)
+                audioEvents?.onBatChirp(pan, dist)
+                bat.chirpCooldown = 3.2f + rng.nextFloat() * 4.4f
+            }
+
+            if (bat.swoopTimer > 0f) {
+                bat.swoopTimer = (bat.swoopTimer - dt).coerceAtLeast(0f)
+                bat.speed = bat.baseSpeed * 1.85f
+            } else {
+                bat.speed = bat.baseSpeed
+                // Gentle circular/figure-8 patrol around home grave zone
+                val toHomeX = bat.orbitCenterX - bat.x
+                val toHomeZ = bat.orbitCenterZ - bat.z
+                val homeDist = hypot(toHomeX, toHomeZ)
+                val targetTurn = if (homeDist > bat.orbitRadius) {
+                    atan2(toHomeZ, toHomeX) - bat.yawRad
+                } else {
+                    0.85f
+                }
+                val wrappedTurn = atan2(sin(targetTurn), cos(targetTurn))
+                bat.yawRad += wrappedTurn.coerceIn(-1.6f, 1.6f) * dt +
+                    sin(elapsedTime * 2.1f + bat.id * 1.7f) * 0.45f * dt
+            }
+
+            val nextX = (bat.x + cos(bat.yawRad) * bat.speed * dt).coerceIn(minBound, maxBoundX)
+            val nextZ = (bat.z + sin(bat.yawRad) * bat.speed * dt).coerceIn(minBound, maxBoundZ)
+            if (nextX <= minBound + 0.05f || nextX >= maxBoundX - 0.05f) {
+                bat.yawRad = PI.toFloat() - bat.yawRad
+            }
+            if (nextZ <= minBound + 0.05f || nextZ >= maxBoundZ - 0.05f) {
+                bat.yawRad = -bat.yawRad
+            }
+            bat.x = nextX
+            bat.z = nextZ
+
+            val swoopDip = if (bat.swoopTimer > 0f) -sin(bat.swoopTimer * 2.6f) * 0.48f else 0f
+            val targetY = (bat.baseHeight + sin(elapsedTime * 1.9f + bat.id * 1.3f) * 0.42f + swoopDip)
+                .coerceIn(1.95f, 4.4f)
+            bat.y += (targetY - bat.y) * (dt * 4.5f).coerceAtMost(1f)
+
+            bat.flapPhase += dt * (11.5f + bat.speed * 3.8f)
+        }
     }
 
     private fun updateTargetsLocked() {

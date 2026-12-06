@@ -9,6 +9,9 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import javax.microedition.khronos.egl.EGL10
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLDisplay
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -44,7 +47,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        try {
+            enableEdgeToEdge()
+        } catch (_: Throwable) {
+        }
         configureFullscreenWindow()
 
         setContent {
@@ -73,10 +79,13 @@ class MainActivity : ComponentActivity() {
 
                 DisposableEffect(lifecycleOwner, glViewRef) {
                     val observer = LifecycleEventObserver { _, event ->
-                        when (event) {
-                            Lifecycle.Event.ON_RESUME -> glViewRef?.onResume()
-                            Lifecycle.Event.ON_PAUSE -> glViewRef?.onPause()
-                            else -> Unit
+                        try {
+                            when (event) {
+                                Lifecycle.Event.ON_RESUME -> glViewRef?.onResume()
+                                Lifecycle.Event.ON_PAUSE -> glViewRef?.onPause()
+                                else -> Unit
+                            }
+                        } catch (_: Throwable) {
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -87,7 +96,10 @@ class MainActivity : ComponentActivity() {
 
                 DisposableEffect(Unit) {
                     onDispose {
-                        glViewRef?.queueEvent { renderer.release() }
+                        try {
+                            glViewRef?.queueEvent { renderer.release() }
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
 
@@ -103,7 +115,7 @@ class MainActivity : ComponentActivity() {
                                 isFocusable = false
                                 isFocusableInTouchMode = false
                                 setEGLContextClientVersion(3)
-                                setEGLConfigChooser(8, 8, 8, 0, 16, 0)
+                                setEGLConfigChooser(SafeVrEglConfigChooser())
                                 preserveEGLContextOnPause = true
                                 setRenderer(renderer)
                                 renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
@@ -191,44 +203,53 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun configureFullscreenWindow() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            try {
-                window.setSustainedPerformanceMode(true)
-            } catch (_: Throwable) {
+        try {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    window.setSustainedPerformanceMode(true)
+                } catch (_: Throwable) {
+                }
             }
-        }
-        @Suppress("DEPRECATION")
-        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
             }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
+        } catch (_: Throwable) {
         }
         hideSystemBarsForVr()
     }
 
     private fun hideSystemBarsForVr() {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
+        try {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } catch (_: Throwable) {
+        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    or View.SYSTEM_UI_FLAG_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                )
+            try {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        or View.SYSTEM_UI_FLAG_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    )
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -265,5 +286,76 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: Throwable) {
         }
+    }
+}
+
+/**
+ * Resilient EGLConfigChooser for Oculus Go (Adreno 530 / Android 7.1.2) and mobile GLES 3.0 drivers.
+ * Tries RGBA8888+Depth16, RGB888+Depth16, RGB565+Depth16, and generic renderable fallbacks so
+ * surface creation never fails with "No config chosen".
+ */
+private class SafeVrEglConfigChooser : GLSurfaceView.EGLConfigChooser {
+    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+        val es3Bit = 0x0040 // EGL_OPENGL_ES3_BIT_KHR
+        val es2Bit = 0x0004 // EGL_OPENGL_ES2_BIT
+
+        val candidates = listOf(
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, es3Bit,
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_ALPHA_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_NONE
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, es2Bit,
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_ALPHA_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_NONE
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, es2Bit,
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_NONE
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, es2Bit,
+                EGL10.EGL_RED_SIZE, 5,
+                EGL10.EGL_GREEN_SIZE, 6,
+                EGL10.EGL_BLUE_SIZE, 5,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_NONE
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, es2Bit,
+                EGL10.EGL_NONE
+            )
+        )
+
+        val numConfig = IntArray(1)
+        for (spec in candidates) {
+            if (!egl.eglChooseConfig(display, spec, null, 0, numConfig)) continue
+            val count = numConfig[0]
+            if (count <= 0) continue
+            val configs = arrayOfNulls<EGLConfig>(count)
+            if (!egl.eglChooseConfig(display, spec, configs, count, numConfig)) continue
+            val chosen = configs.firstOrNull()
+            if (chosen != null) return chosen
+        }
+
+        val allCount = IntArray(1)
+        egl.eglGetConfigs(display, null, 0, allCount)
+        val fallback = arrayOfNulls<EGLConfig>(allCount[0].coerceAtLeast(1))
+        egl.eglGetConfigs(display, fallback, fallback.size, allCount)
+        return fallback.firstOrNull()
+            ?: throw IllegalStateException("No EGLConfig available on display")
     }
 }

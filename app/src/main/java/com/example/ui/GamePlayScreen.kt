@@ -516,11 +516,11 @@ private fun PauseCard(
         color = CryptSurface.copy(alpha = 0.92f),
         border = BorderStroke(1.5.dp, BorderSmoke),
         modifier = modifier
-            .widthIn(max = 236.dp)
-            .fillMaxWidth(0.60f)
+            .widthIn(max = 328.dp)
+            .fillMaxWidth(0.82f)
             .graphicsLayer {
-                scaleX = 0.56f
-                scaleY = 0.56f
+                scaleX = 0.64f
+                scaleY = 0.64f
             }
     ) {
         Column(
@@ -715,11 +715,11 @@ private fun EndGameCard(
         color = CryptSurface.copy(alpha = 0.94f),
         border = BorderStroke(2.dp, if (victory) SpectralTeal else BloodCrimson),
         modifier = modifier
-            .widthIn(max = 240.dp)
-            .fillMaxWidth(0.60f)
+            .widthIn(max = 336.dp)
+            .fillMaxWidth(0.82f)
             .graphicsLayer {
-                scaleX = 0.56f
-                scaleY = 0.56f
+                scaleX = 0.64f
+                scaleY = 0.64f
             }
     ) {
         Column(

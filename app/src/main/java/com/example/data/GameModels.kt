@@ -50,6 +50,42 @@ enum class GameMap(
         fogColorR = 0.045f,
         fogColorG = 0.02f,
         fogColorB = 0.025f
+    ),
+    CEMETERY(
+        id = "cemetery",
+        title = "Cemetery",
+        subtitle = "Foggy graves, iron gates, bats & locked crypts",
+        objectiveLabel = "Find 6 Burial Tomes",
+        targetBooks = 6,
+        previewRes = R.drawable.img_map_cemetery_1796567105194,
+        fogDensity = 0.074f,
+        fogColorR = 0.022f,
+        fogColorG = 0.032f,
+        fogColorB = 0.046f
+    ),
+    CHURCH(
+        id = "church",
+        title = "Old Church",
+        subtitle = "Vaulted nave, stone pews & dark vestry",
+        objectiveLabel = "Find 6 Hymnal Books",
+        targetBooks = 6,
+        previewRes = R.drawable.img_map_church_1796567105170,
+        fogDensity = 0.082f,
+        fogColorR = 0.038f,
+        fogColorG = 0.026f,
+        fogColorB = 0.022f
+    ),
+    SEWER(
+        id = "sewer",
+        title = "The Sewer",
+        subtitle = "Flooded brick tunnels, grates & live rats",
+        objectiveLabel = "Find 6 Sluice Logs",
+        targetBooks = 6,
+        previewRes = R.drawable.img_map_sewer_1796567105139,
+        fogDensity = 0.095f,
+        fogColorR = 0.018f,
+        fogColorG = 0.038f,
+        fogColorB = 0.026f
     )
 }
 

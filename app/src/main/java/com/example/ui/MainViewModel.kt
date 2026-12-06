@@ -207,6 +207,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val currentPhase = engine.phase
 
         if (currentPhase == GamePhase.PLAYING) {
+            audioEngine.sewerAmbience = engine.level.map == GameMap.SEWER
+            audioEngine.cemeteryAmbience = engine.level.map == GameMap.CEMETERY
             audioEngine.tensionLevel = (engine.booksCollected / 6f).coerceIn(0f, 1f)
             audioEngine.stareLevel = engine.stareIntensity
 
